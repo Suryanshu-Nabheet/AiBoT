@@ -4,14 +4,13 @@
 
 # AiBoT
 
-### Enterprise-Grade AI Orchestration Platform
+### Multi-Model AI Assistant
 
-[![Status](https://img.shields.io/badge/Status-Production%20Ready-success?style=for-the-badge)](https://github.com/Suryanshu-Nabheet/AiBoT)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
 
-**Multi-Model AI Assistant for Conversations, Web Search, Voice, and Document Intelligence**
+**Conversations, web search, voice interaction, and document intelligence across hosted models.**
 
 Unified interface for over 20 Large Language Models, optional grounded web search, multimodal conversations, voice interaction, and document analysis.
 
@@ -98,7 +97,7 @@ Enable **Web search** in the composer model menu to try grounded lookups locally
 
 ## Security and Compliance
 
-AiBoT implements industry-standard security protocols:
+Implemented safeguards include:
 
 - **Input Validation**: Server-side request schemas and payload limits.
 - **Environment Isolation**: Secure handling of API credentials via server-side execution.
