@@ -4,9 +4,6 @@
 
 # AiBoT
 
-### Enterprise-Grade AI Orchestration Platform
-
-[![Status](https://img.shields.io/badge/Status-Production%20Ready-success?style=for-the-badge)](https://github.com/Suryanshu-Nabheet/AiBoT)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
@@ -42,8 +39,8 @@ graph TB
 
 ### Core Components
 
-- **Frontend**: Developed with React 19, featuring server components, streaming SSR, and progressive hydration for optimal performance.
-- **Backend**: Edge-optimized API routes implementing Server-Sent Events (SSE) for real-time response delivery.
+- **Frontend**: Developed with React 19, featuring server components, streaming SSR, and progressive hydration.
+- **Backend**: Edge API routes implementing Server-Sent Events (SSE) for real-time response delivery.
 - **Web search**: Keyless server-side search with trace UI, favicon proxy, and context injection before each model turn.
 - **State Management**: Uses React Context and React Query for client and server state synchronization.
 - **Rendering Engine**: Custom-built markdown processor supporting syntax highlighting, LaTeX, and high-frequency UI updates.
@@ -54,8 +51,8 @@ graph TB
 
 ### Conversational AI
 
-- **Intelligent Routing**: Automated failover and model selection across multiple frontier LLM providers.
-- **Streaming Response**: High-throughput message delivery using the SSE protocol.
+- **Model Routing**: Automated failover and model selection across multiple LLM providers.
+- **Streaming Response**: Message delivery using the SSE protocol.
 - **Multimodal Support**: Integrated vision capabilities for image analysis and optical character recognition.
 - **Thinking mode**: Optional extended reasoning before the visible answer.
 - **Web search**: Optional pre-reply search with sources, collapsible trace, and URL-grounded context ([guide](docs/web-search.md)).
