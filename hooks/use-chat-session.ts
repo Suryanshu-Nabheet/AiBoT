@@ -909,23 +909,24 @@ export function useChatSession({
       }
     }
 
+    const backgroundContextBlocks: string[] = [];
     if (sharedChatContext) {
-      if (typeof apiContent === "string") {
-        apiContent = `${apiContent}\n\n${sharedChatContext.text}`;
-      } else {
-        apiContent = [
-          { type: "text", text: sharedChatContext.text },
-          ...apiContent,
-        ];
-      }
+      backgroundContextBlocks.push(sharedChatContext.text);
     }
-
     if (userGuidanceContext) {
+      backgroundContextBlocks.push(userGuidanceContext);
+    }
+    const backgroundContextText = backgroundContextBlocks.join("\n\n");
+
+    // For non-Ollama API routes that don't accept a separate system block,
+    // keep relevant context attached to the request content.
+    // For Ollama, inject it into the system message so the user's actual turn stays pure.
+    if (backgroundContextText && !model.startsWith("ollama/")) {
       if (typeof apiContent === "string") {
-        apiContent = `${apiContent}\n\n${userGuidanceContext}`;
+        apiContent = `${apiContent}\n\n${backgroundContextText}`;
       } else {
         apiContent = [
-          { type: "text", text: userGuidanceContext },
+          { type: "text", text: backgroundContextText },
           ...apiContent,
         ];
       }
@@ -1624,12 +1625,17 @@ export function useChatSession({
           priorReasoning?: string,
         ) => {
           const ollamaUser = toOllamaMessage(apiContent);
-          const systemPrompt = buildChatSystemPrompt({
-            modelId: model,
-            locale,
-            thinkingStage: stage,
-            documentWork: documentWorkActive,
-          });
+          const systemPrompt = [
+            buildChatSystemPrompt({
+              modelId: model,
+              locale,
+              thinkingStage: stage,
+              documentWork: documentWorkActive,
+            }),
+            backgroundContextText,
+          ]
+            .filter(Boolean)
+            .join("\n\n");
           const chatMessages = buildChatMessagesForThinkingStage({
             history: historyForOllama.map((m) => ({
               role: m.role,
@@ -1716,11 +1722,16 @@ export function useChatSession({
           messages: [
             {
               role: "system",
-              content: buildChatSystemPrompt({
-                modelId: model,
-                locale,
-                documentWork: documentWorkActive,
-              }),
+              content: [
+                buildChatSystemPrompt({
+                  modelId: model,
+                  locale,
+                  documentWork: documentWorkActive,
+                }),
+                backgroundContextText,
+              ]
+                .filter(Boolean)
+                .join("\n\n"),
             },
             ...historyForOllama,
             {

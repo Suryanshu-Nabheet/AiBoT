@@ -145,4 +145,18 @@ describe("user profile memories and rules", () => {
     clearUserGuidance();
     expect(listUserGuidance()).toEqual([]);
   });
+
+  it("omits unrelated memories on greetings and returns null when empty", () => {
+    installStorage();
+    expect(buildUserGuidanceContext(undefined, undefined, "hi")).toBeNull();
+
+    saveUserGuidance("memory", "I am studying in Class 10th.");
+    expect(buildUserGuidanceContext(undefined, undefined, "hi")).toBeNull();
+    expect(
+      buildUserGuidanceContext(undefined, undefined, "What is my class grade?"),
+    ).toContain("Class 10th");
+    expect(
+      applyExplicitUserGuidanceCommand("I want to learn WebRTC"),
+    ).toBeNull();
+  });
 });
