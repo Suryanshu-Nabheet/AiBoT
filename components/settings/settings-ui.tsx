@@ -80,8 +80,8 @@ export function SettingsRow({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-[52px] items-center justify-between gap-4 border-b border-border/40 px-3.5 py-3 last:border-b-0 sm:px-4">
-      <div className="flex min-w-0 items-start gap-3">
+    <div className="flex min-h-[52px] items-center justify-between gap-3 border-b border-border/40 px-3.5 py-3 last:border-b-0 sm:gap-4 sm:px-4">
+      <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:gap-3">
         {icon ? (
           <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground">
             {icon}
@@ -98,7 +98,7 @@ export function SettingsRow({
           ) : null}
         </div>
       </div>
-      <div className="shrink-0">{children}</div>
+      {children ? <div className="shrink-0">{children}</div> : null}
     </div>
   );
 }

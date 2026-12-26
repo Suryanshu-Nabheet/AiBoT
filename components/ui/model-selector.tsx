@@ -257,12 +257,12 @@ export function ModelSelector({
             aria-label={triggerLabel}
             disabled={disabled}
             className={cn(
-              "h-9 min-w-0 gap-1.5 rounded-lg border-0 bg-transparent px-2 font-medium hover:bg-muted/50 focus:ring-0 focus-visible:border-transparent focus-visible:bg-muted/50 focus-visible:ring-0 data-[state=open]:bg-muted/40 sm:h-8",
+              "h-9 min-w-0 gap-1.5 rounded-full border-0 bg-transparent px-2.5 font-medium transition-colors hover:bg-muted/70 focus:ring-0 focus-visible:border-transparent focus-visible:bg-muted/70 focus-visible:ring-0 data-[state=open]:bg-muted/60 dark:hover:bg-white/[0.08] dark:data-[state=open]:bg-white/[0.08]",
               triggerVariant === "compact"
                 ? "max-w-[min(62vw,14rem)] shrink-0 justify-start sm:max-w-[12rem]"
                 : "w-fit max-w-none shrink-0 justify-start",
               iconOnlyOnMobile &&
-                "w-11 max-w-11 justify-center gap-0 px-1 sm:w-fit sm:max-w-[12rem] sm:justify-start sm:gap-1.5 sm:px-2",
+                "w-fit max-w-fit justify-center gap-1 px-2 sm:w-fit sm:max-w-[12rem] sm:justify-start sm:gap-1.5 sm:px-2.5",
               triggerClassName,
             )}
           >

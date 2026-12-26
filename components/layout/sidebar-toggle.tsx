@@ -35,7 +35,10 @@ export function SidebarToggle({ className }: { className?: string }) {
             "size-9 rounded-lg border border-sidebar-border bg-background p-0 text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
             className,
           )}
-          onClick={toggleSidebar}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            toggleSidebar();
+          }}
         >
           <SidebarSimple className="size-4" weight="bold" />
         </Button>
@@ -44,7 +47,7 @@ export function SidebarToggle({ className }: { className?: string }) {
         side="bottom"
         align="end"
         sideOffset={8}
-        className="max-w-48 whitespace-normal px-2 py-1 text-center text-[10px] font-bold leading-snug"
+        className="hidden max-w-48 whitespace-normal px-2 py-1 text-center text-[10px] font-bold leading-snug md:block"
       >
         {t("shortcut.toggleSidebar")}
       </TooltipContent>

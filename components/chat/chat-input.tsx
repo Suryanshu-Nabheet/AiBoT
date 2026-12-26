@@ -14,10 +14,10 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   PaperclipIcon,
-  PlusIcon,
   CircleNotchIcon,
   X as XIcon,
 } from "@phosphor-icons/react";
+import { Plus } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { IconTooltip } from "@/components/ui/icon-tooltip";
@@ -121,11 +121,6 @@ export function ChatInput({
     showModelSelector && model && onModelChange,
   );
   const hasDraft = Boolean(query.trim()) || attachments.length > 0;
-  const useVoiceAction =
-    !isProcessingFiles &&
-    (isListening ||
-      voiceModifierHeld ||
-      (!isLoading && !query.trim() && !attachments.length));
 
   useComposerTextarea(
     textareaRef,
@@ -323,7 +318,7 @@ export function ChatInput({
                         name: att.name,
                       })}
                       onClick={() => removeAttachment(i)}
-                      className="absolute top-0.5 right-0.5 rounded-full bg-black/50 p-0.5 text-white opacity-0 backdrop-blur-sm transition-all hover:bg-red-500 group-hover:opacity-100"
+                      className="absolute top-0.5 right-0.5 rounded-full bg-black/60 p-0.5 text-white opacity-100 backdrop-blur-sm transition-all hover:bg-red-500 sm:opacity-0 sm:group-hover:opacity-100"
                     >
                       <XIcon className="size-3" />
                     </button>
@@ -335,9 +330,9 @@ export function ChatInput({
 
           <div
             className={cn(
-              "flex min-w-0 items-center",
+              "flex min-w-0",
               isThread
-                ? "min-h-12 gap-1 px-3 py-0.5 sm:min-h-[52px] sm:gap-2 sm:px-4"
+                ? "min-h-[48px] items-end gap-1.5 p-1.5"
                 : "flex-col gap-0",
             )}
           >
@@ -348,10 +343,10 @@ export function ChatInput({
               placeholder={resolvedPlaceholder}
               rows={isThread ? 1 : undefined}
               className={cn(
-                "min-w-0 resize-none border-0 bg-transparent font-sans text-foreground placeholder:text-muted-foreground/70 focus-visible:ring-0 scrollbar-thin scrollbar-thumb-muted-foreground/20",
+                "relative z-10 min-w-0 resize-none overflow-y-auto border-0 bg-transparent font-sans text-foreground outline-none placeholder:text-muted-foreground/65 focus-visible:ring-0 scrollbar-thin scrollbar-thumb-muted-foreground/20",
                 isThread
-                  ? "order-2 min-h-8 max-h-[min(30dvh,160px)] flex-1 content-center px-2 py-1 text-base leading-5 sm:px-3 sm:text-[17px]"
-                  : "min-h-[48px] max-h-[min(35dvh,240px)] w-full px-3 py-2.5 text-[15px] leading-relaxed sm:min-h-[56px] sm:px-4 sm:py-3 sm:text-base md:px-5 md:py-4",
+                  ? "order-2 min-h-9 max-h-32 flex-1 px-1.5 py-2 text-[16px] leading-5 sm:text-sm"
+                  : "min-h-[48px] max-h-[min(35dvh,240px)] w-full px-3.5 pb-1.5 pt-3 text-[16px] leading-relaxed sm:min-h-[56px] sm:px-4 sm:pt-3.5 sm:text-sm",
               )}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -366,12 +361,12 @@ export function ChatInput({
                 "flex min-w-0 items-center",
                 isThread
                   ? "contents"
-                  : "w-full gap-1 px-2 pb-2 pt-0 sm:gap-2 sm:px-3 sm:pb-3",
+                  : "w-full gap-1.5 px-1.5 pb-1.5 pt-1 sm:gap-2",
               )}
             >
               <div
                 className={cn(
-                  "flex min-w-0 items-center justify-start gap-0.5 overscroll-x-contain scrollbar-none [-webkit-overflow-scrolling:touch] sm:gap-1",
+                  "flex min-w-0 items-center justify-start gap-1 overscroll-x-contain scrollbar-none [-webkit-overflow-scrolling:touch]",
                   isThread ? "order-1 shrink-0" : "flex-1 overflow-x-auto",
                 )}
               >
@@ -392,13 +387,10 @@ export function ChatInput({
                     variant="ghost"
                     aria-label={t("composer.attach")}
                     disabled={isProcessingFiles}
-                    className={cn(
-                      "shrink-0 rounded-full border border-border/50 bg-muted/70 text-muted-foreground transition-[background-color,border-color,box-shadow,color] duration-200 hover:border-foreground/20 hover:bg-muted hover:text-foreground hover:shadow-[0_1px_4px_rgb(0_0_0/0.12)] dark:hover:shadow-[0_1px_4px_rgb(0_0_0/0.3)]",
-                      isThread ? "size-8 sm:size-9" : "size-9 sm:size-8",
-                    )}
+                    className="size-9 shrink-0 rounded-full border border-transparent bg-muted text-muted-foreground transition-all hover:bg-muted/80 hover:text-foreground active:scale-95 dark:bg-white/[0.08] dark:text-foreground/75 dark:hover:bg-white/[0.14] dark:hover:text-foreground"
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    <PlusIcon className="size-[18px]" />
+                    <Plus className="size-[19px]" strokeWidth={2.2} />
                   </Button>
                 </IconTooltip>
 
@@ -419,8 +411,8 @@ export function ChatInput({
 
               <div
                 className={cn(
-                  "flex shrink-0 items-center",
-                  isThread ? "order-4 gap-1 sm:gap-2" : "ml-auto",
+                  "relative z-10 flex shrink-0 items-center gap-1",
+                  isThread ? "order-4" : "ml-auto",
                 )}
               >
                 {showComposerModel && isThread && (
@@ -439,10 +431,8 @@ export function ChatInput({
 
                 <ComposerPrimaryAction
                   t={t}
-                  density={density}
                   isProcessingFiles={isProcessingFiles}
                   isLoading={isLoading}
-                  useVoiceAction={useVoiceAction}
                   isListening={isListening}
                   voiceModifierHeld={voiceModifierHeld}
                   hasDraft={hasDraft}

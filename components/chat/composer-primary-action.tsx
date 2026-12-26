@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  PaperPlaneRightIcon,
-  StopIcon,
-  MicrophoneIcon,
-  CircleNotchIcon,
-} from "@phosphor-icons/react";
-import { Button } from "@/components/ui/button";
+import { ArrowUp, Loader2, Mic, Square } from "lucide-react";
 import { IconTooltip } from "@/components/ui/icon-tooltip";
 import { cn } from "@/lib/utils";
 import type { TranslationKey } from "@/lib/i18n";
@@ -19,10 +13,8 @@ type Translate = (
 
 interface ComposerPrimaryActionProps {
   t: Translate;
-  density: "hero" | "thread";
   isProcessingFiles: boolean;
   isLoading: boolean;
-  useVoiceAction: boolean;
   isListening: boolean;
   voiceModifierHeld: boolean;
   hasDraft: boolean;
@@ -35,16 +27,13 @@ interface ComposerPrimaryActionProps {
   onRefocus?: () => void;
 }
 
-function actionButtonSize(density: "hero" | "thread") {
-  return density === "thread" ? "size-8 sm:size-9" : "size-9 sm:size-8";
-}
+const primaryButtonClass =
+  "flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs transition-all hover:bg-primary/90 active:scale-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground/50 disabled:shadow-none disabled:active:scale-100 disabled:opacity-100 dark:disabled:bg-white/[0.08] dark:disabled:text-white/30";
 
 export function ComposerPrimaryAction({
   t,
-  density,
   isProcessingFiles,
   isLoading,
-  useVoiceAction,
   isListening,
   voiceModifierHeld,
   hasDraft,
@@ -56,49 +45,45 @@ export function ComposerPrimaryAction({
   onClearDraft,
   onRefocus,
 }: ComposerPrimaryActionProps) {
-  const sizeClass = actionButtonSize(density);
-
-  if (useVoiceAction) {
-    return (
-      <IconTooltip
-        label={
-          voiceModifierHeld && hasDraft
-            ? t("composer.voice.modifierHint")
-            : isListening
-              ? t("composer.voice.stop")
-              : t("composer.voice")
+  const voiceButton = onSpeechToggle ? (
+    <IconTooltip
+      label={
+        voiceModifierHeld && hasDraft
+          ? t("composer.voice.modifierHint")
+          : isListening
+            ? t("composer.voice.stop")
+            : t("composer.voice")
+      }
+    >
+      <button
+        type="button"
+        onClick={onSpeechToggle}
+        aria-label={
+          isListening ? t("composer.voice.stop") : t("composer.voice")
         }
+        className={cn(
+          "relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors duration-150",
+          isListening
+            ? "animate-pulse border-red-500/30 bg-red-500/10 text-red-500 hover:bg-red-500/20"
+            : "border-transparent bg-transparent text-muted-foreground/70 hover:border-border/70 hover:bg-muted/70 hover:text-foreground dark:hover:bg-white/[0.08]",
+        )}
       >
-        <Button
-          type="button"
-          size="icon"
-          className={cn(
-            "rounded-full p-0",
-            sizeClass,
-            isListening &&
-              "animate-pulse border border-red-500/20 bg-red-500/10 text-red-500 shadow-none hover:bg-red-500/20",
-          )}
-          onClick={onSpeechToggle}
-          aria-label={
-            isListening ? t("composer.voice.stop") : t("composer.voice")
-          }
-        >
-          {isListening ? (
-            <StopIcon weight="fill" className="size-[14px]" />
-          ) : (
-            <MicrophoneIcon className="size-[18px]" />
-          )}
-        </Button>
-      </IconTooltip>
-    );
-  }
+        {isListening ? (
+          <Square className="size-3.5 fill-current" aria-hidden="true" />
+        ) : (
+          <Mic className="size-[18px]" strokeWidth={2} aria-hidden="true" />
+        )}
+      </button>
+    </IconTooltip>
+  ) : null;
+
+  let primaryControl: React.ReactNode;
 
   if (isLoading && hasDraft && onSendWhileLoading) {
-    return (
+    primaryControl = (
       <IconTooltip label={t("composer.sendNow")}>
-        <Button
+        <button
           type="button"
-          size="icon"
           onClick={() => {
             onSendWhileLoading(query, attachments);
             onClearDraft();
@@ -106,50 +91,62 @@ export function ComposerPrimaryAction({
           }}
           aria-label={t("composer.sendNow")}
           title={t("composer.sendNow")}
-          className={cn("rounded-full p-0", sizeClass)}
+          className={primaryButtonClass}
         >
-          <PaperPlaneRightIcon weight="fill" className="size-[14px]" />
-        </Button>
+          <ArrowUp
+            className="size-[19px]"
+            strokeWidth={2.25}
+            aria-hidden="true"
+          />
+        </button>
       </IconTooltip>
     );
-  }
-
-  if (isLoading) {
-    return (
+  } else if (isLoading) {
+    primaryControl = (
       <IconTooltip label={t("composer.stop")}>
-        <Button
+        <button
           type="button"
-          size="icon"
-          className={cn(
-            "rounded-full border border-red-500/20 bg-red-500/10 p-0 text-red-500 shadow-none hover:bg-red-500/20",
-            sizeClass,
-          )}
           onClick={onStop}
           aria-label={t("composer.stop")}
+          className="flex size-9 shrink-0 items-center justify-center rounded-full border border-red-500/25 bg-red-500/10 text-red-500 transition-all hover:bg-red-500/20 active:scale-95"
         >
-          <StopIcon weight="fill" className="size-[14px]" />
-        </Button>
+          <Square className="size-3.5 fill-current" aria-hidden="true" />
+        </button>
+      </IconTooltip>
+    );
+  } else {
+    primaryControl = (
+      <IconTooltip
+        label={`${t("composer.send")} · ${t("composer.voice.modifierHint")}`}
+      >
+        <button
+          type="submit"
+          disabled={isProcessingFiles || !hasDraft}
+          aria-label={t("composer.send")}
+          className={primaryButtonClass}
+        >
+          {isProcessingFiles ? (
+            <Loader2
+              className="size-[17px] animate-spin"
+              strokeWidth={2.2}
+              aria-hidden="true"
+            />
+          ) : (
+            <ArrowUp
+              className="size-[19px]"
+              strokeWidth={2.25}
+              aria-hidden="true"
+            />
+          )}
+        </button>
       </IconTooltip>
     );
   }
 
   return (
-    <IconTooltip
-      label={`${t("composer.send")} · ${t("composer.voice.modifierHint")}`}
-    >
-      <Button
-        type="submit"
-        size="icon"
-        disabled={isProcessingFiles}
-        className={cn("rounded-full p-0", sizeClass)}
-        aria-label={t("composer.send")}
-      >
-        {isProcessingFiles ? (
-          <CircleNotchIcon className="size-[15px] animate-spin" />
-        ) : (
-          <PaperPlaneRightIcon weight="fill" className="size-[14px]" />
-        )}
-      </Button>
-    </IconTooltip>
+    <>
+      {voiceButton}
+      {primaryControl}
+    </>
   );
 }

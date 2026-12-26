@@ -57,6 +57,13 @@ import {
   settingsControlClass,
 } from "@/components/settings/settings-ui";
 import { ModelSelector } from "@/components/ui/model-selector";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { VOICE_MODEL_STORAGE_KEY } from "@/lib/voice/model";
 import {
   clearSharedChatMemory,
@@ -370,18 +377,32 @@ export function SettingsPanel({
                 label={t("general.language.title")}
                 description={t("general.language.desc")}
               >
-                <select
+                <Select
                   value={locale}
-                  onChange={(e) => setLocale(e.target.value as Locale)}
-                  className={cn(settingsControlClass, "min-w-[8.5rem]")}
-                  aria-label={t("general.language.title")}
+                  onValueChange={(value) => setLocale(value as Locale)}
                 >
-                  {LOCALES.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.nativeLabel}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger
+                    aria-label={t("general.language.title")}
+                    size="sm"
+                    className={cn(
+                      settingsControlClass,
+                      "h-9 min-w-[7.75rem] max-w-[10.5rem] justify-between rounded-lg px-2.5 text-[12px]",
+                    )}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    {LOCALES.map((item) => (
+                      <SelectItem
+                        key={item.id}
+                        value={item.id}
+                        className="text-[12px]"
+                      >
+                        {item.nativeLabel}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </SettingsRow>
 
               <SettingsRow
@@ -389,19 +410,30 @@ export function SettingsPanel({
                 label={t("general.theme.title")}
                 description={t("general.theme.desc")}
               >
-                <select
-                  value={themeValue}
-                  onChange={(e) => setTheme(e.target.value)}
-                  className={cn(settingsControlClass, "min-w-[8.5rem]")}
-                  aria-label={t("general.theme.title")}
-                >
-                  <option value="system">
-                    {t("general.theme.system")}
-                    {themeReady && resolvedTheme ? ` (${resolvedTheme})` : ""}
-                  </option>
-                  <option value="light">{t("general.theme.light")}</option>
-                  <option value="dark">{t("general.theme.dark")}</option>
-                </select>
+                <Select value={themeValue} onValueChange={setTheme}>
+                  <SelectTrigger
+                    aria-label={t("general.theme.title")}
+                    size="sm"
+                    className={cn(
+                      settingsControlClass,
+                      "h-9 min-w-[7.75rem] max-w-[10.5rem] justify-between rounded-lg px-2.5 text-[12px]",
+                    )}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="system" className="text-[12px]">
+                      {t("general.theme.system")}
+                      {themeReady && resolvedTheme ? ` (${resolvedTheme})` : ""}
+                    </SelectItem>
+                    <SelectItem value="light" className="text-[12px]">
+                      {t("general.theme.light")}
+                    </SelectItem>
+                    <SelectItem value="dark" className="text-[12px]">
+                      {t("general.theme.dark")}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </SettingsRow>
             </SettingsCard>
 
@@ -665,7 +697,7 @@ export function SettingsPanel({
               {PROVIDERS.map((provider) => (
                 <SettingsCard key={provider.id}>
                   <div className="space-y-3 px-4 py-4">
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted/60">
                           <BrandIcon
@@ -826,7 +858,7 @@ export function SettingsPanel({
                     </p>
                   ) : null}
 
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/70">
                       {t("localLlm.diagnostics.os")}
                     </p>
@@ -1129,25 +1161,40 @@ export function SettingsPanel({
           </div>
         </div>
 
-        <div className={cn("px-4 pb-3", isModal ? "sm:hidden" : "xl:hidden")}>
-          <label className="sr-only" htmlFor="settings-section">
-            {t("settings.title")}
-          </label>
-          <select
-            id="settings-section"
-            value={activeSection}
-            onChange={(event) =>
-              selectSection(event.target.value as SettingsSection)
-            }
-            className={cn(settingsControlClass, "h-10 w-full")}
-          >
-            {SECTIONS.map((section) => (
-              <option key={section.id} value={section.id}>
-                {t(section.labelKey)}
-              </option>
-            ))}
-          </select>
-        </div>
+        <nav
+          aria-label={t("settings.title")}
+          className={cn(
+            "no-scrollbar flex gap-1.5 overflow-x-auto overscroll-x-contain px-3 pb-3 [-webkit-overflow-scrolling:touch]",
+            isModal ? "sm:hidden" : "xl:hidden",
+          )}
+        >
+          {SECTIONS.map((section) => {
+            const active = activeSection === section.id;
+            return (
+              <button
+                key={section.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => selectSection(section.id)}
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+                  active
+                    ? "bg-background text-foreground shadow-xs ring-1 ring-border/70 dark:bg-white/[0.1] dark:ring-white/[0.14]"
+                    : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
+                )}
+              >
+                <section.icon
+                  className={cn(
+                    "size-3.5 shrink-0",
+                    active ? "text-foreground" : "text-muted-foreground/70",
+                  )}
+                  weight={active ? "fill" : "regular"}
+                />
+                <span>{t(section.labelKey)}</span>
+              </button>
+            );
+          })}
+        </nav>
 
         <nav
           aria-label={t("settings.title")}

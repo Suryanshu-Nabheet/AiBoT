@@ -25,7 +25,7 @@ export function ComposerModelSlot({
   webSearchEnabled,
   onWebSearchChange,
   showModelSelector,
-  triggerClassName = "h-8 sm:h-9",
+  triggerClassName = "h-9",
 }: ComposerModelSlotProps) {
   if (!visible) return null;
 

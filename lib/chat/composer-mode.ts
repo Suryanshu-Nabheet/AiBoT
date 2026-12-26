@@ -17,13 +17,13 @@ export function composerSurfaceClassName(
   hasQueuedInThread: boolean,
   layoutContext: ComposerLayoutContext = "chat",
 ) {
+  const isThread = density === "thread";
   const threadMaxWidth =
     layoutContext === "arena" ? "max-w-[min(100%,56rem)]" : "max-w-3xl";
   return cn(
-    "mx-auto w-full",
-    density === "thread" ? threadMaxWidth : "max-w-4xl",
-    hasQueuedInThread &&
-      "overflow-hidden rounded-2xl border border-border/50 bg-muted/40",
+    "relative mx-auto w-full min-w-0 overflow-hidden border border-border/80 bg-card/95 text-foreground shadow-[0_2px_10px_rgb(0_0_0_/_0.04),0_1px_2px_rgb(0_0_0_/_0.02)] backdrop-blur-md transition-[border-radius,box-shadow,background-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] dark:border-white/[0.11] dark:bg-[#0a0a0c]/95 dark:shadow-[0_6px_24px_rgb(0_0_0_/_0.5)]",
+    isThread ? threadMaxWidth : "max-w-4xl",
+    isThread ? "rounded-[25px]" : "rounded-[26px]",
   );
 }
 
@@ -32,18 +32,12 @@ export function composerFormClassName(
   hasQueuedInThread: boolean,
   hasAttachments: boolean,
 ) {
+  void hasQueuedInThread;
+  void hasAttachments;
   const isThread = density === "thread";
   return cn(
-    "relative flex w-full max-w-full min-w-0 overflow-hidden border transition-[border-radius,border-color,background-color,box-shadow] duration-200",
-    isThread
-      ? cn(
-          "flex-col",
-          hasQueuedInThread
-            ? "rounded-none border-0 bg-transparent"
-            : "rounded-full border-border/60 bg-muted/40 shadow-sm",
-          hasAttachments && "rounded-3xl",
-        )
-      : "flex-col gap-0 rounded-2xl border-border/60 bg-muted/40 shadow-sm sm:rounded-3xl",
+    "relative flex w-full max-w-full min-w-0 flex-col border-0 bg-transparent shadow-none",
+    isThread ? "min-h-[48px]" : "gap-0",
   );
 }
 
@@ -57,7 +51,7 @@ export function composerDockShellClassName(
   return cn(
     "bg-gradient-to-t from-background via-background to-transparent",
     isArena
-      ? "px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1 sm:px-3 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-2"
-      : "px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-4 md:pt-6",
+      ? "px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 sm:px-3 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-2"
+      : "px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-3 md:pt-4",
   );
 }
