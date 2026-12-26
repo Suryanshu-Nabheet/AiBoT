@@ -18,12 +18,16 @@ export function composerSurfaceClassName(
   layoutContext: ComposerLayoutContext = "chat",
 ) {
   const isThread = density === "thread";
-  const threadMaxWidth =
-    layoutContext === "arena" ? "max-w-[min(100%,56rem)]" : "max-w-3xl";
+  const isArena = layoutContext === "arena";
+  const maxWidth = isArena
+    ? isThread
+      ? "max-w-[min(100%,56rem)]"
+      : "max-w-4xl"
+    : "max-w-3xl";
   return cn(
     "relative mx-auto w-full min-w-0 overflow-hidden border border-border/80 bg-card/95 text-foreground shadow-[0_2px_10px_rgb(0_0_0_/_0.04),0_1px_2px_rgb(0_0_0_/_0.02)] backdrop-blur-md transition-[border-radius,box-shadow,background-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] dark:border-white/[0.11] dark:bg-[#0a0a0c]/95 dark:shadow-[0_6px_24px_rgb(0_0_0_/_0.5)]",
-    isThread ? threadMaxWidth : "max-w-4xl",
-    isThread ? "rounded-[25px]" : "rounded-[26px]",
+    maxWidth,
+    isThread ? "rounded-[25px]" : "rounded-[24px]",
   );
 }
 

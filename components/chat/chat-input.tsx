@@ -333,7 +333,7 @@ export function ChatInput({
               "flex min-w-0",
               isThread
                 ? "min-h-[48px] items-end gap-1.5 p-1.5"
-                : "flex-col gap-0",
+                : "flex-col gap-1 p-1.5",
             )}
           >
             <Textarea
@@ -346,7 +346,7 @@ export function ChatInput({
                 "relative z-10 min-w-0 resize-none overflow-y-auto border-0 bg-transparent font-sans text-foreground outline-none placeholder:text-muted-foreground/65 focus-visible:ring-0 scrollbar-thin scrollbar-thumb-muted-foreground/20",
                 isThread
                   ? "order-2 min-h-9 max-h-32 flex-1 px-1.5 py-2 text-[16px] leading-5 sm:text-sm"
-                  : "min-h-[48px] max-h-[min(35dvh,240px)] w-full px-3.5 pb-1.5 pt-3 text-[16px] leading-relaxed sm:min-h-[56px] sm:px-4 sm:pt-3.5 sm:text-sm",
+                  : "min-h-[44px] max-h-[min(35dvh,240px)] w-full px-2.5 pb-1 pt-2 text-[16px] leading-relaxed sm:min-h-[46px] sm:text-sm",
               )}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -359,9 +359,7 @@ export function ChatInput({
             <div
               className={cn(
                 "flex min-w-0 items-center",
-                isThread
-                  ? "contents"
-                  : "w-full gap-1.5 px-1.5 pb-1.5 pt-1 sm:gap-2",
+                isThread ? "contents" : "w-full gap-1.5 pt-0.5 sm:gap-2",
               )}
             >
               <div

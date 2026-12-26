@@ -233,14 +233,14 @@ export default function ChatInterface({
       )}
     >
       {isEmptyChat ? (
-        <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-y-auto overscroll-contain px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-4">
+        <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-y-auto overscroll-contain px-3 pb-[max(1.5rem,10vh)] pt-[max(1rem,env(safe-area-inset-top))] sm:px-4">
           <motion.div
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, ease: "easeOut" }}
-            className="w-full max-w-4xl"
+            className="w-full max-w-3xl"
           >
-            <p className="chat-welcome-line mx-auto mb-5 max-w-xl text-balance px-2 text-center sm:mb-6 md:mb-7">
+            <p className="chat-welcome-line mx-auto mb-5 max-w-xl text-balance px-2 text-center sm:mb-6">
               {t("chat.welcome.greeting")}
             </p>
 
