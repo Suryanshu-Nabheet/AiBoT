@@ -11,6 +11,7 @@
 "use client";
 
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
+import { useTheme } from "next-themes";
 import {
   CheckIcon,
   CopyIcon,
@@ -86,6 +87,7 @@ export const ChatMessage = memo(
     onConfirmThinkingPrompt?: (approved: boolean) => void;
   }) => {
     const { t } = useTranslation();
+    const { resolvedTheme } = useTheme();
     const [isCopied, setIsCopied] = useState(false);
     const [speakingSegment, setSpeakingSegment] = useState<string | null>(null);
 
@@ -143,7 +145,7 @@ export const ChatMessage = memo(
       onCopy: handleMessageCopy,
       copied: isCopied,
       isWrapped: false,
-      resolvedTheme: "dark",
+      resolvedTheme: resolvedTheme === "dark" ? "dark" : "light",
       isGenerating: isStreaming,
     });
 

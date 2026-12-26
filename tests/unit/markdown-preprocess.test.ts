@@ -185,4 +185,38 @@ where the base is any one of the sides, and the height is the perpendicular dist
     const processed = preprocessAssistantMarkdown(raw);
     expect(processed).toBe(raw);
   });
+
+  it("fixes trailing spaces inside bold delimiters and inline bullets after colons", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const ReactMarkdown = (await import("react-markdown")).default;
+    const remarkGfm = (await import("remark-gfm")).default;
+    const React = (await import("react")).default;
+
+    const raw = [
+      "**WebRTC **(Web Real-Time Communication) enables peer-to-peer media.",
+      "",
+      "Key Components: * **ICE Candidates **(Interactive Connectivity Establishment) help connect peers.",
+      "* **SDP **(Session Description Protocol) describes media capabilities.",
+      "* **RTCP **(RTP Control Protocol) handles quality reporting.",
+    ].join("\n");
+
+    const processed = preprocessAssistantMarkdown(raw);
+    expect(processed).toContain("**WebRTC** (Web Real-Time Communication)");
+    expect(processed).toContain("Key Components:\n\n* **ICE Candidates**");
+    expect(processed).toContain("* **SDP** (Session Description Protocol)");
+    expect(processed).toContain("* **RTCP** (RTP Control Protocol)");
+
+    const html = renderToStaticMarkup(
+      React.createElement(
+        ReactMarkdown,
+        { remarkPlugins: [remarkGfm] },
+        processed,
+      ),
+    );
+    expect(html).not.toContain("**");
+    expect(html).toContain("<strong>WebRTC</strong>");
+    expect(html).toContain("<strong>ICE Candidates</strong>");
+    expect(html).toContain("<strong>SDP</strong>");
+    expect(html).toContain("<strong>RTCP</strong>");
+  });
 });

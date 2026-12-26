@@ -102,6 +102,57 @@ function normalizeMath(markdown: string): string {
   return result;
 }
 
+/**
+ * Fix accidental whitespace inside `**bold**` spans per line without ever
+ * matching across separate bold pairs (e.g. `**A** and **B**`).
+ * Handles CommonMark failures like `**WebRTC **(Web...)` -> `**WebRTC** (Web...)`.
+ */
+function normalizeBoldDelimiters(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      const markers: number[] = [];
+      let index = line.indexOf("**");
+      while (index !== -1) {
+        markers.push(index);
+        index = line.indexOf("**", index + 2);
+      }
+      if (markers.length < 2) return line;
+
+      let out = "";
+      let cursor = 0;
+      for (let i = 0; i + 1 < markers.length; i += 2) {
+        const openStart = markers[i]!;
+        const closeStart = markers[i + 1]!;
+        const inner = line.slice(openStart + 2, closeStart);
+        const trimmed = inner.trim();
+
+        if (!trimmed || inner === trimmed) {
+          out += line.slice(cursor, closeStart + 2);
+          cursor = closeStart + 2;
+          continue;
+        }
+
+        const hadLeadingSpace = /^\s/.test(inner);
+        const hadTrailingSpace = /\s$/.test(inner);
+        const before = line.slice(cursor, openStart);
+        const afterChar = line[closeStart + 2] ?? "";
+        const needsSpaceBefore =
+          hadLeadingSpace && before.length > 0 && !/[\s(\[{—–-]$/.test(before);
+        const needsSpaceAfter =
+          hadTrailingSpace &&
+          afterChar.length > 0 &&
+          !/[\s.,;:!?)\]}]/.test(afterChar);
+
+        out += `${before}${needsSpaceBefore ? " " : ""}**${trimmed}**${needsSpaceAfter ? " " : ""}`;
+        cursor = closeStart + 2;
+      }
+      out += line.slice(cursor);
+      return out;
+    })
+    .join("\n");
+}
+
 /** Normalize model markdown before react-markdown (headings, lists, spacing, math). */
 export function preprocessAssistantMarkdown(text: string): string {
   if (!text?.trim()) return "";
@@ -115,30 +166,34 @@ export function preprocessAssistantMarkdown(text: string): string {
     .map((part) =>
       /^[ \t]{0,3}(?:`{3,}|~{3,})[^\n]*\n/.test(part)
         ? part
-        : normalizeMath(part)
-            // Remove duplicate leading hashes e.g. "### # Heading" -> "### Heading"
-            .replace(/(^|\n)(#{1,6})\s*#+\s+/gm, "$1$2 ")
-            // Normalize escaped hashes e.g. "\# Heading" -> "# Heading"
-            .replace(/(^|\n)\\+(#{1,6}\s+)/gm, "$1$2")
-            // Ensure headings without blank line before them get a blank line (CommonMark requirement)
-            .replace(/([^\n])\n(#{1,6}\s+[^\n]+)/g, "$1\n\n$2")
-            // ATX headings embedded in prose → own line
-            .replace(/([^\n])\s+(#{1,6}\s+\S)/g, "$1\n\n$2")
-            // "#Title" → "# Title"
-            .replace(/^(#{1,6})([^\s#])/gm, "$1 $2")
-            // Lone "# Label:" lines → h3
-            .replace(/^#\s+([^#\n]+):\s*$/gm, "### $1")
-            .replace(/^##\s+([^#\n]+):\s*$/gm, "### $1")
-            .replace(/###\s*(\d+)\.\s*/g, "\n\n### $1. ")
-            .replace(/([.!?])\s*###\s*/g, "$1\n\n### ")
-            // Normalize spaced asterisks e.g. "* * text * *" -> "**text**" while keeping normal bold spaces intact
-            .replace(/\*\s+\*\s*([^*\n]+?)\s*\*+\s*\*/g, "**$1**")
-            .replace(/\*\*\s*:\s*/g, "**: ")
-            // Definition / Example labeling
-            .replace(/\s*-\s*Definition:/g, "\n\n**Definition:**")
-            .replace(/\s*-\s*Example:/g, "\n\n**Example:**")
-            .replace(/([.!?])\s*(\d+\.\s*[A-Z])/g, "$1\n\n$2")
-            .replace(/\n{3,}/g, "\n\n"),
+        : normalizeBoldDelimiters(
+            normalizeMath(part)
+              // Remove duplicate leading hashes e.g. "### # Heading" -> "### Heading"
+              .replace(/(^|\n)(#{1,6})\s*#+\s+/gm, "$1$2 ")
+              // Normalize escaped hashes e.g. "\# Heading" -> "# Heading"
+              .replace(/(^|\n)\\+(#{1,6}\s+)/gm, "$1$2")
+              // Ensure headings without blank line before them get a blank line (CommonMark requirement)
+              .replace(/([^\n])\n(#{1,6}\s+[^\n]+)/g, "$1\n\n$2")
+              // ATX headings embedded in prose → own line
+              .replace(/([^\n])\s+(#{1,6}\s+\S)/g, "$1\n\n$2")
+              // "#Title" → "# Title"
+              .replace(/^(#{1,6})([^\s#])/gm, "$1 $2")
+              // Lone "# Label:" lines → h3
+              .replace(/^#\s+([^#\n]+):\s*$/gm, "### $1")
+              .replace(/^##\s+([^#\n]+):\s*$/gm, "### $1")
+              .replace(/###\s*(\d+)\.\s*/g, "\n\n### $1. ")
+              .replace(/([.!?])\s*###\s*/g, "$1\n\n### ")
+              // Normalize spaced asterisks e.g. "* * text * *" -> "**text**" while keeping normal bold spaces intact
+              .replace(/\*\s+\*\s*([^*\n]+?)\s*\*+\s*\*/g, "**$1**")
+              // Break inline bullets immediately following a colon (e.g. "Key Components: * **ICE**")
+              .replace(/([:：])[ \t]+\*[ \t]+(\*\*|\S)/g, "$1\n\n* $2")
+              .replace(/\*\*\s*:\s*/g, "**: ")
+              // Definition / Example labeling
+              .replace(/\s*-\s*Definition:/g, "\n\n**Definition:**")
+              .replace(/\s*-\s*Example:/g, "\n\n**Example:**")
+              .replace(/([.!?])\s*(\d+\.\s*[A-Z])/g, "$1\n\n$2")
+              .replace(/\n{3,}/g, "\n\n"),
+          ),
     )
     .join("");
 
