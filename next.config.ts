@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
   // Deployments keep the standard .next directory unless overridden.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   experimental: {
+    agentUpgrade: "security",
     serverActions: {
       bodySizeLimit: "12mb",
     },
