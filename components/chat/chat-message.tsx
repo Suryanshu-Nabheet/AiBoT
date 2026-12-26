@@ -287,13 +287,19 @@ export const ChatMessage = memo(
                   </div>
                 )}
 
-                {!isUser && isStreaming && loadingStatus && (
-                  <div className="mb-2 w-full">
-                    <TextShimmer className="text-sm font-medium" duration={1.2}>
-                      {loadingStatus}
-                    </TextShimmer>
-                  </div>
-                )}
+                {!isUser &&
+                  isStreaming &&
+                  loadingStatus &&
+                  !hasThinkingPanel && (
+                    <div className="mb-2 w-full">
+                      <TextShimmer
+                        className="text-sm font-medium"
+                        duration={1.2}
+                      >
+                        {loadingStatus}
+                      </TextShimmer>
+                    </div>
+                  )}
 
                 {isPromptActive && (
                   <WebSearchPromptBar

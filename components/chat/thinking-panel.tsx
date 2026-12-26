@@ -13,6 +13,8 @@ import { AssistantMarkdown } from "@/components/chat/assistant-markdown";
 import { cn } from "@/lib/utils";
 import { chatMessageBodyClass } from "@/lib/chat/message-prose";
 
+const PANEL_RAIL = "mb-0.5 border-l-2 border-border/55 py-1.5 pl-3 sm:pl-3.5";
+
 type ThinkingPanelProps = {
   thinkingContent: string;
   isExpanded: boolean;
@@ -46,37 +48,35 @@ export function ThinkingPanel({
   void isStreaming;
 
   return (
-    <section
-      aria-label={label}
-      className={cn(
-        "my-2 w-full max-w-full rounded-xl border border-border/60 bg-muted/25 px-3 py-1",
-        className,
-      )}
-    >
+    <div aria-label={label} className={cn("w-full max-w-full", className)}>
       <ThinkingBar
         text={label}
         isExpanded={isExpanded}
         onClick={onToggle}
         shimmerLabel={isThinkingPhase}
-        className="py-1.5 hover:bg-transparent"
       />
-      {showBody && (
-        <div
-          className={cn(
-            chatMessageBodyClass,
-            "border-t border-border/40 py-2.5 text-muted-foreground",
-          )}
-        >
-          <AssistantMarkdown
-            content={thinkingContent}
-            variant="thinking"
-            remarkPlugins={remarkPlugins}
-            rehypePlugins={rehypePlugins}
-            components={markdownComponents}
-            preprocess={preprocessMarkdown}
-          />
+      <div
+        className={cn(
+          "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+          showBody
+            ? "grid-rows-[1fr] opacity-100"
+            : "grid-rows-[0fr] opacity-0",
+        )}
+        aria-hidden={!showBody}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className={cn(chatMessageBodyClass, PANEL_RAIL)}>
+            <AssistantMarkdown
+              content={thinkingContent}
+              variant="thinking"
+              remarkPlugins={remarkPlugins}
+              rehypePlugins={rehypePlugins}
+              components={markdownComponents}
+              preprocess={preprocessMarkdown}
+            />
+          </div>
         </div>
-      )}
-    </section>
+      </div>
+    </div>
   );
 }

@@ -70,6 +70,7 @@ export function cleanThinkingText(raw: string): string {
   }
   text = text
     .replace(new RegExp(`^${escapeRegExp(PRIVATE_NOTES_HEADER)}\\s*`, "i"), "")
+    .replace(/^(?:#{1,6}\s*|\*\*)?thinking(?:\*\*)?\s*:?\s*\r?\n+/i, "")
     .replace(/<\/?[^>]+>/g, "")
     .trim();
   return stripModelOutputArtifacts(text);
