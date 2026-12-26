@@ -121,7 +121,7 @@ fi
 
 echo -e "\n${GREEN}${BOLD}Setup Complete! System is ready to launch.${NC}"
 echo -e "${BLUE}----------------------------------------------------${NC}"
-echo -e "Starting development server at: ${BOLD}http://localhost:3000${NC}"
+echo -e "Starting development server (defaults to ${BOLD}http://localhost:${PORT:-3000}${NC}, or the next available port)..."
 echo -e "${BLUE}----------------------------------------------------${NC}\n"
 
 # 5. Launch
