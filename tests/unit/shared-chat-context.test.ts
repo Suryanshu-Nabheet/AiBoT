@@ -103,4 +103,16 @@ describe("buildSharedChatContext", () => {
     expect(remembered?.text.length).toBeLessThanOrEqual(3_200);
     expect(remembered?.userMessages.length).toBeLessThanOrEqual(4);
   });
+
+  it("does not inject unrelated summaries or casual 'I am/always/never' lines", () => {
+    const unrelatedChat = conversation("old", "Random chat", [
+      { role: Role.User, content: "I'm trying to fix a printer today." },
+      { role: Role.User, content: "Always check the cable first." },
+    ]);
+    unrelatedChat.contextSummary =
+      "User was troubleshooting an HP printer cable and ink cartridge.";
+
+    const context = buildSharedChatContext("what is WebRTC", [unrelatedChat]);
+    expect(context).toBeNull();
+  });
 });

@@ -24,6 +24,7 @@ import {
   resolveProviderRoute,
 } from "@/lib/chat/resolve-provider";
 import { normalizeOllamaUrl } from "@/lib/chat/ollama-url";
+import { getOllamaGenerationControls } from "@/lib/chat/ollama-generation-controls";
 import { chatErrorResponseBody } from "@/lib/chat/chat-error";
 import { inferChatKeySource } from "@/lib/chat/chat-key-context";
 import type { Locale } from "@/lib/i18n";
@@ -208,9 +209,7 @@ export async function openChatUpstreamStream(
         }),
       ],
       stream: true,
-      options: {
-        num_ctx: 8192,
-      },
+      ...getOllamaGenerationControls(stage ?? null),
     };
 
     let response = await fetch(`${targetUrl}/api/chat`, {

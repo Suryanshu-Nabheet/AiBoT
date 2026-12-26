@@ -51,7 +51,7 @@ const STOPWORDS = new Set([
 const CROSS_CHAT_REFERENCE =
   /\b(?:other chat|previous chat|last chat|another chat|another conversation|previous conversation|last session|other session|we discussed|we talked about|remember when|what i told you|what did i say)\b/i;
 const STABLE_CONTEXT_CUE =
-  /\b(?:i prefer|i usually|i work|my name is|i am|i'm|my role|my project|please remember|always|never)\b/i;
+  /\b(?:i prefer|i usually|i work|my name is|my role|my project|please remember)\b/i;
 
 export type SharedChatContext = {
   text: string;
@@ -109,21 +109,20 @@ export function buildSharedChatContext(
         })
         .filter((item): item is NonNullable<typeof item> => item !== null);
       const summary = conversation.contextSummary?.replace(/\s+/g, " ").trim();
-      const summaryCandidate = summary
-        ? [
-            {
-              title: conversation.title.replace(/\s+/g, " ").slice(0, 100),
-              content: summary.slice(0, MAX_SUMMARY_CHARS),
-              isSummary: true,
-              score:
-                tokens.filter((token) => summary.toLowerCase().includes(token))
-                  .length *
-                  2 +
-                2 +
-                recency,
-            },
-          ]
-        : [];
+      const summaryOverlap = summary
+        ? tokens.filter((token) => summary.toLowerCase().includes(token)).length
+        : 0;
+      const summaryCandidate =
+        summary && (summaryOverlap > 0 || hasCrossChatReference)
+          ? [
+              {
+                title: conversation.title.replace(/\s+/g, " ").slice(0, 100),
+                content: summary.slice(0, MAX_SUMMARY_CHARS),
+                isSummary: true,
+                score: summaryOverlap * 2 + 2 + recency,
+              },
+            ]
+          : [];
       return [...messageCandidates, ...summaryCandidate];
     })
     .sort((a, b) => b.score - a.score);

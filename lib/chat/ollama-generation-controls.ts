@@ -9,7 +9,7 @@ export function getOllamaGenerationControls(stage: ThinkingStage | null) {
   if (stage === "thinking") {
     return {
       think: false,
-      options: { num_ctx: 8_192, num_predict: 512 },
+      options: { num_ctx: 8_192, num_predict: 2_048 },
     };
   }
 

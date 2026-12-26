@@ -54,10 +54,7 @@ import { ExecutionType } from "@/hooks/useExecution";
 import { Message, Role } from "@/lib/types";
 import { buildChatSystemPrompt } from "@/lib/prompts";
 import { mapMessagesForModelHistory } from "@/lib/chat/message-history";
-import {
-  isDocumentWorkRequest,
-  messageStartsDocumentWork,
-} from "@/lib/chat/document-work";
+import { isDocumentWorkRequest } from "@/lib/chat/document-work";
 import {
   buildMultimodalUserContent,
   normalizeLegacyAttachment,
@@ -898,7 +895,10 @@ export function useChatSession({
 
     const documentWorkActive =
       isDocumentWorkRequest(currentQuery, currentAttachments) ||
-      messages.some(messageStartsDocumentWork);
+      messages.some(
+        (message) =>
+          message.role === Role.User && (message.attachments?.length ?? 0) > 0,
+      );
 
     // Append task-specific context if provided
     if (systemInstruction) {
@@ -1543,7 +1543,7 @@ export function useChatSession({
       const stage2Prior = buildStage2PriorReasoning(
         finalThinkingNotes,
         stage1.answerDraft,
-        isOllama ? 4_000 : 10_000,
+        isOllama ? 8_000 : 10_000,
       );
       const res2 = await requestStage("final", stage2Prior);
       if (!res2.ok) {
