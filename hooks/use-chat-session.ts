@@ -31,7 +31,6 @@ import { isSharedChatMemoryEnabled } from "@/lib/chat/shared-chat-memory";
 import { thinkingPlanRequestsResearch } from "@/lib/chat/research-plan";
 import { getThinkingNeed } from "@/lib/chat/thinking-intent";
 import {
-  getConversationInitialState,
   loadConversationMessages,
   resolveConversationPersistId,
 } from "@/lib/chat/load-conversation-messages";
@@ -189,14 +188,8 @@ export function useChatSession({
 
   const [model, setModel] = useState<string>(persistedModelId);
   const [query, setQuery] = useState<string>("");
-  const [initialChat] = useState(() =>
-    getConversationInitialState(initialConversationId, {
-      sessionId,
-      executionType,
-    }),
-  );
-  const [messages, setMessages] = useState<Message[]>(initialChat.messages);
-  const [showWelcome, setShowWelcome] = useState(initialChat.showWelcome);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [showWelcome, setShowWelcome] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const { apiKeys, ollamaUrl, desktopNotifications, completionSound, locale } =
