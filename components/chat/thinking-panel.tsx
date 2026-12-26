@@ -12,7 +12,6 @@ import { ThinkingBar } from "@/components/core/thinking-bar";
 import { AssistantMarkdown } from "@/components/chat/assistant-markdown";
 import { cn } from "@/lib/utils";
 import { chatMessageBodyClass } from "@/lib/chat/message-prose";
-import { isSubstantiveThinkingContent } from "@/lib/chat/thinking-mode";
 
 type ThinkingPanelProps = {
   thinkingContent: string;
@@ -42,47 +41,42 @@ export function ThinkingPanel({
   isStreaming = false,
   isThinkingPhase = false,
 }: ThinkingPanelProps) {
-  const hasBody =
-    isSubstantiveThinkingContent(thinkingContent) ||
-    (isStreaming && thinkingContent.trim().length > 0);
-
+  const hasBody = thinkingContent.trim().length > 0;
   const showBody = isExpanded && hasBody;
+  void isStreaming;
 
   return (
-    <div className={cn("w-full max-w-full", className)}>
+    <section
+      aria-label={label}
+      className={cn(
+        "my-2 w-full max-w-full rounded-xl border border-border/60 bg-muted/25 px-3 py-1",
+        className,
+      )}
+    >
       <ThinkingBar
         text={label}
         isExpanded={isExpanded}
         onClick={onToggle}
         shimmerLabel={isThinkingPhase}
+        className="py-1.5 hover:bg-transparent"
       />
-      <div
-        className={cn(
-          "grid transition-[grid-template-rows,opacity] duration-200 ease-out",
-          showBody
-            ? "grid-rows-[1fr] opacity-100"
-            : "grid-rows-[0fr] opacity-0",
-        )}
-        aria-hidden={!showBody}
-      >
-        <div className="min-h-0 overflow-hidden">
-          <div
-            className={cn(
-              chatMessageBodyClass,
-              "mb-0.5 border-l-2 border-border/55 py-1.5 pl-3 sm:pl-3.5",
-            )}
-          >
-            <AssistantMarkdown
-              content={thinkingContent}
-              variant="thinking"
-              remarkPlugins={remarkPlugins}
-              rehypePlugins={rehypePlugins}
-              components={markdownComponents}
-              preprocess={preprocessMarkdown}
-            />
-          </div>
+      {showBody && (
+        <div
+          className={cn(
+            chatMessageBodyClass,
+            "border-t border-border/40 py-2.5 text-muted-foreground",
+          )}
+        >
+          <AssistantMarkdown
+            content={thinkingContent}
+            variant="thinking"
+            remarkPlugins={remarkPlugins}
+            rehypePlugins={rehypePlugins}
+            components={markdownComponents}
+            preprocess={preprocessMarkdown}
+          />
         </div>
-      </div>
-    </div>
+      )}
+    </section>
   );
 }

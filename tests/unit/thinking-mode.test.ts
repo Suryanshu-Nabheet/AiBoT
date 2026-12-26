@@ -94,7 +94,7 @@ describe("thinking system prompt stack", () => {
     expect(prompt).toContain("Suryanshu Nabheet");
     expect(prompt).toContain("## Active model");
     expect(prompt).toContain("## Thinking");
-    expect(prompt).toContain("user-safe progress summary");
+    expect(prompt).toContain("complete thinking and reasoning");
     expect(prompt).not.toContain("## Chat");
     expect(prompt).toContain(THINKING_NOTES_ROLE.slice(0, 20));
   });
@@ -188,21 +188,13 @@ describe("normalizeAssistantMessageContent", () => {
 });
 
 describe("reconcileTwoStageThinking", () => {
-  it("uses stage-1 text when stage-2 is empty and stage-1 is answer-like", () => {
+  it("preserves full stage-1 thinking and promotes it to content when stage-2 is empty", () => {
     const result = reconcileTwoStageThinking(
       "Full reply the small model wrote in stage 1 only.",
       "",
     );
-    expect(result.thinkingText).toBe("");
+    expect(result.thinkingText).toContain("stage 1");
     expect(result.content).toContain("stage 1");
-  });
-
-  it("does not promote valid planning notes into the answer when stage-2 is empty", () => {
-    const notes =
-      "The user asked what AI is. I should define it plainly, give examples, and mention one limitation.";
-    const result = reconcileTwoStageThinking(notes, "");
-    expect(result.thinkingText).toBe(notes);
-    expect(result.content).toBe("");
   });
 
   it("keeps both when stage-2 succeeds with brief notes", () => {
@@ -214,131 +206,32 @@ describe("reconcileTwoStageThinking", () => {
     expect(result.content).toBe("Final answer.");
   });
 
-  it("promotes answer-like stage-1 when stage-2 is only a thin coda", () => {
-    const essay = [
-      "## Unveiling the Magic of Artificial Intelligence",
+  it("preserves full stage-1 thinking and full stage-2 content without stripping either", () => {
+    const fullThinking = [
+      "## Reasoning",
       "",
-      "Artificial intelligence is transforming how we live and work across industries.",
-      "",
-      "### What is AI?",
-      "",
-      "AI systems learn from data, reason about problems, and perceive their environment.",
-      "Machine learning and deep learning are the core building blocks behind modern systems.",
-      "",
-      "### Impact",
-      "",
-      "- Healthcare diagnostics",
-      "- Finance fraud detection",
-      "- Transportation autonomy",
-      "",
-      "In conclusion, AI will keep shaping society for decades to come.",
-    ].join("\n");
-    const coda =
-      "Let me know if you want to explore a specific aspect of AI and we can delve deeper.";
-
-    const result = reconcileTwoStageThinking(essay, coda);
-    expect(result.thinkingText).toBe("");
-    expect(result.content).toContain("Unveiling the Magic");
-    expect(result.content).not.toBe(coda);
-  });
-
-  it("clears answer-like stage-1 when stage-2 already has a full reply", () => {
-    const dumpedNotes = [
-      "## Draft outline of a long answer about quantum computing basics",
-      "",
-      "Quantum computing uses qubits. Superposition and entanglement enable parallel state exploration.",
-      "Applications include cryptography, chemistry simulation, and optimization problems at scale.",
-      "This draft is long enough to look like a finished article rather than private notes.",
+      "Quantum computers encode information in qubits that can exist in superposition.",
+      "That property lets certain algorithms explore many possibilities at once.",
     ].join("\n");
     const realAnswer = [
       "## Quantum Computing",
       "",
-      "Quantum computers encode information in qubits that can exist in superposition.",
-      "That property lets certain algorithms explore many possibilities at once.",
       "Practical uses today are still early, but research continues in chemistry and cryptography.",
     ].join("\n");
 
-    const result = reconcileTwoStageThinking(dumpedNotes, realAnswer);
-    expect(result.thinkingText).toBe("");
-    expect(result.content).toContain("Quantum Computing");
+    const result = reconcileTwoStageThinking(fullThinking, realAnswer);
+    expect(result.thinkingText).toBe(fullThinking);
+    expect(result.content).toBe(realAnswer);
   });
 
-  it("strips notes echoed at the start of the answer", () => {
-    const notes =
-      "The user asked what AI is. I will define it and give everyday examples.";
-    const result = reconcileTwoStageThinking(
-      notes,
-      `${notes}\n\nArtificial intelligence is software that learns from data.`,
-    );
-    expect(result.thinkingText).toContain("user asked");
-    expect(result.content).toContain("Artificial intelligence");
-    expect(result.content).not.toContain("I will define");
-  });
-
-  it("clears greeting-as-thinking when a real answer exists", () => {
-    const result = reconcileTwoStageThinking(
-      "Okay, I see you initiated contact. How can I help you today?",
-      "Hi there! I'm AiBoT. How can I help?",
-    );
-    expect(result.thinkingText).toBe("");
-    expect(result.content).toContain("AiBoT");
-  });
-
-  it("drops thinking when notes and answer are near-duplicates", () => {
-    const text =
-      "Artificial intelligence is the field of building systems that learn from data.";
-    const result = reconcileTwoStageThinking(text, text);
-    expect(result.thinkingText).toBe("");
-    expect(result.content).toBe(text);
-  });
-  it("documents weak-model dump repair: Thinking clears, text becomes response", () => {
-    // Small models often write the full reply in stage 1. The platform must
-    // promote that text to content so the UI does not look "broken".
-    const dumpedReply = [
-      "## What is Artificial Intelligence?",
-      "",
-      "AI is the field of building systems that learn from data, reason about problems,",
-      "and perceive their environment. Machine learning and deep learning are the main tools.",
-      "",
-      "### Everyday impact",
-      "",
-      "- Healthcare imaging",
-      "- Fraud detection in finance",
-      "- Route planning in transportation",
-      "",
-      "That overview is the complete user-facing answer the model wrote too early.",
-    ].join("\n");
-
-    const result = reconcileTwoStageThinking(
-      dumpedReply,
-      "Want me to go deeper on any section?",
-    );
-
-    expect(result.thinkingText).toBe("");
-    expect(result.content).toContain("What is Artificial Intelligence?");
-    expect(result.content).not.toBe("Want me to go deeper on any section?");
-  });
-
-  it("keeps synthesized notes when answerDraft is preferred over a thin coda", () => {
-    const dump = [
-      "## What is AI?",
-      "",
-      "Artificial intelligence is the field of building systems that learn from data,",
-      "reason about problems, and perceive their environment with modern machine learning.",
-      "",
-      "### Examples",
-      "",
-      "- Healthcare imaging",
-      "- Fraud detection",
-      "",
-      "This dump is long enough to count as the early full reply.",
-    ].join("\n");
-    const notes = synthesizePlanningNotesFromDump(dump);
-    const result = reconcileTwoStageThinking(notes, "Want more detail?", {
-      answerDraft: dump,
+  it("prefers answerDraft when stage-2 returned empty", () => {
+    const notes = "Initial reasoning notes.";
+    const draft = "Draft answer body from stage 1.";
+    const result = reconcileTwoStageThinking(notes, "", {
+      answerDraft: draft,
     });
-    expect(result.thinkingText.length).toBeGreaterThan(8);
-    expect(result.content).toContain("What is AI?");
+    expect(result.thinkingText).toBe(notes);
+    expect(result.content).toBe(draft);
   });
 });
 
@@ -369,19 +262,16 @@ describe("stage1 deep loop", () => {
     ).toBe(true);
   });
 
-  it("finalizes dumps into short notes + answerDraft", () => {
+  it("preserves full stage-1 thinking output verbatim", () => {
     const dump = [
       "## Quantum Computing",
       "",
       "Quantum computers encode information in qubits that can exist in superposition.",
       "That property lets certain algorithms explore many possibilities at once.",
-      "Practical uses today are still early, but research continues in chemistry.",
     ].join("\n");
     const result = finalizeStage1Attempts([dump]);
-    expect(result.answerDraft).toContain("Quantum Computing");
-    expect(result.notes.length).toBeGreaterThan(8);
-    expect(result.notes).not.toContain("###");
-    expect(isValidThinkingNotes(result.notes)).toBe(true);
+    expect(result.notes).toBe(dump);
+    expect(result.answerDraft).toBe("");
   });
 
   it("prefers a repaired valid attempt over earlier dumps", () => {
@@ -492,11 +382,9 @@ describe("stage2 protocol boundary", () => {
     ).toBe(true);
   });
 
-  it("defines Thinking as a user-safe natural progress summary", () => {
-    expect(THINKING_NOTES_ROLE).toContain("one or two natural sentences");
-    expect(THINKING_NOTES_ROLE).toContain("private chain-of-thought");
-    expect(THINKING_NOTES_ROLE).not.toContain('"Request:"');
-    expect(THINKING_NOTES_ROLE).not.toContain("2–4 short labeled bullets");
+  it("defines Thinking as full reasoning before the answer", () => {
+    expect(THINKING_NOTES_ROLE).toContain("complete thinking and reasoning");
+    expect(THINKING_NOTES_ROLE).toContain("dedicated Thinking section");
     expect(getStage1RepairUserPrompt()).toContain(
       "user-visible progress summary",
     );
@@ -610,92 +498,19 @@ describe("stage2 protocol boundary", () => {
 });
 
 describe("thinkingPanelPreview", () => {
-  it("keeps punctuation clean in request-grounded progress notes", () => {
-    const preview = thinkingPanelPreview(
+  it("returns the full cleaned thinking content without hiding or replacing it", () => {
+    const full = [
+      "## Step-by-step analysis",
       "",
-      "Compare Alpha and Beta using the descriptions I provided.",
-    );
-    expect(preview).not.toMatch(/\.\s+and preserve/i);
-    expect(preview).toContain("Alpha and Beta");
-  });
-
-  it("hides answer dumps from the live Thinking panel", () => {
-    const essay = [
-      "## What is AI?",
-      "",
-      "A long explanation with enough substance to count as a final reply for the user.",
-      "",
-      "### Building blocks",
-      "",
-      "Machine learning and deep learning power most modern systems in production today.",
+      "I should evaluate the tradeoffs carefully, including latency, memory, and edge cases.",
+      "Machine learning and deep learning are the core concepts to explain clearly.",
     ].join("\n");
-    expect(thinkingPanelPreview(essay)).toBe("");
+    expect(thinkingPanelPreview(full, "What is AI?")).toBe(full);
+    expect(resolveThinkingPanelNotes(full, "What is AI?")).toBe(full);
   });
 
-  it("keeps real planning notes visible", () => {
-    const notes =
-      "I’ll explain what AI is, how it works, and where it is used.";
-    expect(thinkingPanelPreview(notes, "What is AI?")).toBe(notes);
-  });
-
-  it("replaces model notes that repeat the full request with a concise plan", () => {
-    const query =
-      "Explain photosynthesis simply. Give one useful analogy and one limitation, then summarize in two sentences.";
-    const echoed =
-      "I’ll explain Explain photosynthesis simply. Give one useful analogy and one limitation, then summarize in two sentences by clarifying what it means and how it applies.";
-    const preview = thinkingPanelPreview(echoed, query);
-
-    expect(preview).toBe(
-      "I’ll explain photosynthesis in plain language, include an analogy, note a limitation, and add a two-sentence summary.",
-    );
-    expect(preview).not.toContain("Give one useful analogy and one limitation");
-  });
-
-  it("distinguishes a total answer length from the length of a requested summary", () => {
-    expect(
-      thinkingPanelPreview(
-        "",
-        "Explain photosynthesis in two sentences with one analogy and one limitation.",
-      ),
-    ).toContain("keep the answer to two sentences");
-    expect(
-      thinkingPanelPreview(
-        "",
-        "Explain photosynthesis and then summarize in two sentences.",
-      ),
-    ).toContain("add a two-sentence summary");
-  });
-
-  it("replaces an unrelated plan for a personal identity question", () => {
-    const drifted =
-      'The user asked "who am i". I should lead with "Thinking Panel", then cover how it works, key parts, and one real-world use case in the reply.';
-
-    expect(thinkingPanelPreview(drifted, "who am i")).toMatch(
-      /personal details/i,
-    );
-    const notes = resolveThinkingPanelNotes(drifted, "who am i");
-    expect(notes).toMatch(/personal details/i);
-    expect(notes).not.toContain("Thinking Panel");
-    expect(notes).not.toMatch(/how it works|real-world use case/i);
-
-    const finalized = finalizeStage1Attempts([drifted], {
-      userQuery: "who am i",
-    });
-    expect(finalized.notes).not.toContain("Thinking Panel");
-    expect(finalized.notes).toMatch(/personal details/i);
-    expect(finalized.notes).not.toMatch(/how it works|real-world use case/i);
-  });
-
-  it("rejects a correctly formatted summary that is about another topic", () => {
-    const unrelated =
-      "I’ll explain marine biology by describing coral reefs and ocean ecosystems.";
-    const result = thinkingPanelPreview(
-      unrelated,
-      "How do I configure TypeScript path aliases?",
-    );
-    expect(result).toContain("TypeScript path aliases");
-    expect(result).not.toMatch(/request:|approach:/i);
-    expect(result).not.toContain("marine biology");
+  it("returns empty string when the model has not emitted thinking text", () => {
+    expect(thinkingPanelPreview("", "Compare Alpha and Beta.")).toBe("");
   });
 });
 

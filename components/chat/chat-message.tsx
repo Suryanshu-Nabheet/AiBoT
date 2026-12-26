@@ -41,7 +41,6 @@ import { Message, MODELS, Role } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   displayThinkingFields,
-  isSubstantiveThinkingContent,
   parseLegacyThinkingContent,
 } from "@/lib/chat/thinking-mode";
 import { splitDocumentResponse } from "@/lib/chat/document-work";
@@ -159,11 +158,9 @@ export const ChatMessage = memo(
     );
     const [isThinkingExpanded, setIsThinkingExpanded] = useState(true);
     const userToggledThinkingRef = useRef(false);
-    const didAutoCollapseThinkingRef = useRef(false);
 
     useEffect(() => {
       userToggledThinkingRef.current = false;
-      didAutoCollapseThinkingRef.current = false;
       setIsThinkingExpanded(true);
     }, [message.id]);
 
@@ -223,20 +220,6 @@ export const ChatMessage = memo(
     );
     const hasDocumentSegments = documentSegments.length > 0;
 
-    useEffect(() => {
-      if (
-        userToggledThinkingRef.current ||
-        didAutoCollapseThinkingRef.current ||
-        isStreaming
-      ) {
-        return;
-      }
-      if (thinkingContent.trim() && mainResponse?.trim()) {
-        didAutoCollapseThinkingRef.current = true;
-        setIsThinkingExpanded(false);
-      }
-    }, [thinkingContent, mainResponse, isStreaming]);
-
     const handleThinkingToggle = useCallback(() => {
       userToggledThinkingRef.current = true;
       setIsThinkingExpanded((prev) => !prev);
@@ -244,9 +227,8 @@ export const ChatMessage = memo(
 
     const hasThinkingPanel =
       !isUser &&
-      Boolean(message.isThinkingRequested) &&
-      (isSubstantiveThinkingContent(thinkingContent) ||
-        (isStreaming && !mainResponse?.trim()));
+      (thinkingContent.trim().length > 0 ||
+        (Boolean(message.isThinkingRequested) && isStreaming));
     const showAnswer =
       isAssistantError || (!isUser && Boolean(mainResponse?.trim()));
     const compactAssistantContentClass =

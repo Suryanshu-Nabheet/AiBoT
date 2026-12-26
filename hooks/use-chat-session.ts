@@ -43,7 +43,12 @@ import type { WebSearchTrace } from "@/lib/web-search/types";
 import { sanitizeCustomKeysForRequest } from "@/lib/chat/sanitize-custom-keys";
 import { postOllamaChat } from "@/lib/chat/ollama-url";
 import { getOllamaGenerationControls } from "@/lib/chat/ollama-generation-controls";
-import { deltaFromOllamaLine, deltaFromSseLine } from "@/lib/chat/stream-delta";
+import {
+  deltaFromOllamaLine,
+  deltaFromSseLine,
+  reasoningDeltaFromOllamaLine,
+  reasoningDeltaFromSseLine,
+} from "@/lib/chat/stream-delta";
 import { useExecutionContext } from "@/contexts/execution-context";
 import { ExecutionType } from "@/hooks/useExecution";
 import { Message, Role } from "@/lib/types";
@@ -71,7 +76,6 @@ import {
   resolveThinkingPanelNotes,
   shouldRetryThinkingAnswer,
   shouldRetryThinkingNotes,
-  thinkingPanelPreview,
   type ThinkingStage,
 } from "@/lib/chat/thinking-mode";
 import {
@@ -403,6 +407,7 @@ export function useChatSession({
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let accumulated = "";
+    let reasoningAccumulated = "";
     let buffer = "";
     let updateCounter = 0;
     const UPDATE_BATCH_SIZE = 3; // Smaller batch for smoother UI
@@ -419,10 +424,19 @@ export function useChatSession({
         const trimmedLine = line.trim();
         if (!trimmedLine) continue;
 
+        const reasoningDelta = isOllama
+          ? reasoningDeltaFromOllamaLine(trimmedLine)
+          : reasoningDeltaFromSseLine(trimmedLine);
         const delta = isOllama
           ? deltaFromOllamaLine(trimmedLine)
           : deltaFromSseLine(trimmedLine);
-        if (delta) accumulated += delta;
+        if (streamField === "thinkingText") {
+          if (reasoningDelta) accumulated += reasoningDelta;
+          if (delta) accumulated += delta;
+        } else {
+          if (reasoningDelta) reasoningAccumulated += reasoningDelta;
+          if (delta) accumulated += delta;
+        }
       }
     };
 
@@ -430,12 +444,23 @@ export function useChatSession({
 
     const pushContentToUi = () => {
       if (!isCurrentRequest()) return;
-      let live = sanitizeAssistantStreamField(streamField, accumulated, false, {
-        thinkingMode: isThinkingRequested,
-      });
-      if (streamField === "thinkingText") {
-        live = thinkingPanelPreview(live, options?.userQuery);
-      }
+      const live = sanitizeAssistantStreamField(
+        streamField,
+        accumulated,
+        false,
+        {
+          thinkingMode: isThinkingRequested,
+        },
+      );
+      const liveReasoning =
+        streamField === "content" && reasoningAccumulated
+          ? sanitizeAssistantStreamField(
+              "thinkingText",
+              reasoningAccumulated,
+              false,
+              { thinkingMode: true },
+            )
+          : "";
       setMessages((prev) => {
         if (!isCurrentRequest()) return prev;
         const next = prev.map((m) =>
@@ -443,7 +468,9 @@ export function useChatSession({
             ? {
                 ...m,
                 [streamField]: live,
-                isThinkingRequested,
+                ...(liveReasoning ? { thinkingText: liveReasoning } : {}),
+                isThinkingRequested:
+                  isThinkingRequested || Boolean(liveReasoning),
               }
             : m,
         );
@@ -479,6 +506,15 @@ export function useChatSession({
             thinkingMode: isThinkingRequested,
           })
         : "";
+      const sanitizedReasoning =
+        streamField === "content" && reasoningAccumulated.trim().length > 0
+          ? sanitizeAssistantStreamField(
+              "thinkingText",
+              reasoningAccumulated,
+              true,
+              { thinkingMode: true },
+            )
+          : "";
       const hasText = sanitized.trim().length > 0;
 
       const finalizeMessage = (message: Message): Message => {
@@ -512,7 +548,15 @@ export function useChatSession({
             : streamField === "thinkingText"
               ? (message.thinkingText ?? "")
               : message.content,
-          isThinkingRequested,
+          ...(sanitizedReasoning
+            ? {
+                thinkingText: message.thinkingText?.trim()
+                  ? message.thinkingText
+                  : sanitizedReasoning,
+              }
+            : {}),
+          isThinkingRequested:
+            isThinkingRequested || Boolean(sanitizedReasoning),
         };
       };
 
