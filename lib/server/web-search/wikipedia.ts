@@ -7,6 +7,7 @@ import type {
 import {
   FETCH_TIMEOUT_MS,
   sourceFromHref,
+  stripHtml,
 } from "@/lib/server/web-search/common";
 
 const WIKI_OPENSEARCH = "https://en.wikipedia.org/w/api.php";
@@ -82,6 +83,47 @@ export async function searchWikipediaEn(
           descriptions[i]?.trim() || `English Wikipedia article: ${title}`,
         ),
       );
+    }
+
+    if (results.length === 0) {
+      // Fall back to full-text Wikipedia search when title-prefix opensearch is empty.
+      const fullTextUrl = `${WIKI_OPENSEARCH}?${new URLSearchParams({
+        action: "query",
+        list: "search",
+        srsearch: search,
+        srlimit: String(Math.min(maxResults, 8)),
+        format: "json",
+        origin: "*",
+      })}`;
+      const ftResponse = await fetch(fullTextUrl, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "AiBoT/1.0",
+        },
+        signal,
+        cache: "no-store",
+      });
+      if (ftResponse.ok) {
+        const ftData = (await ftResponse.json()) as {
+          query?: { search?: Array<{ title?: string; snippet?: string }> };
+        };
+        for (const hit of ftData.query?.search ?? []) {
+          if (results.length >= maxResults) break;
+          const title = hit.title?.trim();
+          if (!title) continue;
+          const href = `https://en.wikipedia.org/wiki/${encodeURIComponent(
+            title.replace(/ /g, "_"),
+          )}`;
+          const snippet = hit.snippet ? stripHtml(hit.snippet) : undefined;
+          results.push(
+            sourceFromHref(
+              href,
+              title,
+              snippet || `English Wikipedia article: ${title}`,
+            ),
+          );
+        }
+      }
     }
 
     return { query: trimmed, results };

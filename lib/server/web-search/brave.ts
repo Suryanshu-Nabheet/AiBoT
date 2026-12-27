@@ -13,18 +13,6 @@ import {
 } from "@/lib/server/web-search/common";
 
 const BRAVE_SEARCH = "https://search.brave.com/search";
-const BRAVE_API_URL = "https://api.search.brave.com/res/v1/web/search";
-
-interface BraveApiResponse {
-  web?: {
-    results?: Array<{
-      title?: string;
-      url?: string;
-      description?: string;
-      age?: string;
-    }>;
-  };
-}
 
 /** Parse Brave web SERP HTML (keyless; works from datacenter IPs). */
 export function parseBraveSearchHtml(
@@ -66,9 +54,7 @@ export function parseBraveSearchHtml(
 }
 
 /**
- * Brave web search provider.
- * Uses the official Brave Search API when `BRAVE_SEARCH_API_KEY` is set,
- * otherwise falls back to keyless Brave HTML parsing.
+ * Purely keyless Brave web search scraper.
  */
 export async function searchBrave(
   query: string,
@@ -87,40 +73,6 @@ export async function searchBrave(
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
   try {
-    const apiKey = process.env.BRAVE_SEARCH_API_KEY?.trim();
-    if (apiKey) {
-      const apiUrl = `${BRAVE_API_URL}?${new URLSearchParams({
-        q: trimmed,
-        count: String(Math.min(20, maxResults)),
-      })}`;
-      const apiRes = await fetch(apiUrl, {
-        headers: {
-          Accept: "application/json",
-          "X-Subscription-Token": apiKey,
-        },
-        signal,
-        cache: "no-store",
-      });
-      if (apiRes.ok) {
-        const data = (await apiRes.json()) as BraveApiResponse;
-        const results: WebSearchSource[] = [];
-        const seen = new Set<string>();
-        for (const item of data.web?.results ?? []) {
-          if (!item.url || !item.title) continue;
-          const snippet = [item.age, item.description]
-            .filter(Boolean)
-            .join(" — ");
-          pushUniqueResult(
-            results,
-            seen,
-            sourceFromHref(item.url, item.title, snippet || undefined),
-            maxResults,
-          );
-        }
-        return { query: trimmed, results };
-      }
-    }
-
     const url = `${BRAVE_SEARCH}?${new URLSearchParams({
       q: trimmed,
       country: "US",

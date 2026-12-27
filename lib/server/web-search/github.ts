@@ -22,9 +22,6 @@ const GITHUB_TIMEOUT_MS = 4_500;
 const GITHUB_HEADERS: Record<string, string> = {
   Accept: "application/vnd.github+json",
   "User-Agent": "AiBoT/1.0",
-  ...(process.env.GITHUB_TOKEN?.trim()
-    ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN.trim()}` }
-    : {}),
 };
 
 interface GitHubUserSummary {

@@ -23,8 +23,7 @@ interface TavilySearchResponse {
 }
 
 /**
- * Keyless search provider using Tavily.
- * Uses `X-Tavily-Access-Mode: keyless` (or optional `TAVILY_API_KEY` environment variable).
+ * Purely keyless search provider using Tavily (`X-Tavily-Access-Mode: keyless`).
  */
 export async function searchTavily(
   query: string,
@@ -36,17 +35,11 @@ export async function searchTavily(
     return { query: "", results: [] };
   }
 
-  const apiKey = process.env.TAVILY_API_KEY?.trim();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json",
+    "X-Tavily-Access-Mode": "keyless",
   };
-
-  if (apiKey) {
-    headers["Authorization"] = `Bearer ${apiKey}`;
-  } else {
-    headers["X-Tavily-Access-Mode"] = "keyless";
-  }
 
   const controller = new AbortController();
   const signal = externalSignal
@@ -58,18 +51,13 @@ export async function searchTavily(
   );
 
   try {
-    const body: Record<string, unknown> = {
-      query: trimmed,
-      max_results: maxResults,
-    };
-    if (apiKey) {
-      body.api_key = apiKey;
-    }
-
     const response = await fetch(TAVILY_SEARCH_URL, {
       method: "POST",
       headers,
-      body: JSON.stringify(body),
+      body: JSON.stringify({
+        query: trimmed,
+        max_results: maxResults,
+      }),
       signal,
       cache: "no-store",
     });
