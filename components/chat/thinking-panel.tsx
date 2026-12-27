@@ -15,6 +15,26 @@ import { chatMessageBodyClass } from "@/lib/chat/message-prose";
 
 const PANEL_RAIL = "mb-0.5 border-l-2 border-border/55 py-1.5 pl-3 sm:pl-3.5";
 
+/** Replace internal tool identifiers with natural language in the visible Thinking trace. */
+export function humanizeThinkingToolNames(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(
+      /(?:\bthe\s+)?(?:`web_search`|\bweb_search\b)(?:\s+tool\b)?/gi,
+      "web search",
+    )
+    .replace(
+      /(?:\bthe\s+)?(?:`fetch_page`|\bfetch_page\b)\s+tool\b/gi,
+      "reading the page",
+    )
+    .replace(/(?:`fetch_page`|\bfetch_page\b)/gi, "page lookup")
+    .replace(
+      /(?:\bthe\s+)?(?:`search_memory`|\bsearch_memory\b)\s+tool\b/gi,
+      "saved memory",
+    )
+    .replace(/(?:`search_memory`|\bsearch_memory\b)/gi, "memory search");
+}
+
 type ThinkingPanelProps = {
   thinkingContent: string;
   isExpanded: boolean;
@@ -67,7 +87,7 @@ export function ThinkingPanel({
         <div className="min-h-0 overflow-hidden">
           <div className={cn(chatMessageBodyClass, PANEL_RAIL)}>
             <AssistantMarkdown
-              content={thinkingContent}
+              content={humanizeThinkingToolNames(thinkingContent)}
               variant="thinking"
               remarkPlugins={remarkPlugins}
               rehypePlugins={rehypePlugins}

@@ -226,7 +226,8 @@ export function buildAgentSystemPrompt(options: {
         "Decide for yourself what the request needs — answer directly when you already know it reliably, " +
         "or call one or more independent tools in parallel when current information, verification, page details, or prior user context would improve your answer. " +
         "If tool results are stale, sparse, or incomplete, refine your queries and call again. " +
-        "Base factual claims on tool outputs, note dates when relevant, and cite source URLs.",
+        "Base factual claims on tool outputs, note dates when relevant, and cite source URLs. " +
+        "When mentioning these steps in visible reasoning, use plain language (such as web search, reading a page, or checking memory) instead of internal tool names.",
     );
   }
 
