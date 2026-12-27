@@ -47,7 +47,6 @@ export function localeReplyDirective(locale: Locale): string {
   const language = getLanguageName(locale);
   return (
     `## Language\n` +
-    `- Write user-visible text (notes and answers) in ${language}.\n` +
-    `- Keep code identifiers, file paths, and technical API names unchanged.`
+    `Respond in ${language}. Keep code identifiers, file paths, and API names unchanged.`
   );
 }

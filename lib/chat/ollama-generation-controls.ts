@@ -1,11 +1,22 @@
 import type { ThinkingStage } from "@/lib/chat/thinking-mode";
 
 /**
- * AiBoT runs a separate planning request before the final answer when
- * Thinking is enabled. Disable Ollama's second native reasoning pass in the
- * final request so the model does not spend its answer budget thinking twice.
+ * Generation controls for local Ollama requests:
+ * - `"native"`: enables the model's real built-in reasoning stream (`message.thinking`)
+ *   in a single pass (used for reasoning models like Qwen3.5 / Qwen3 / DeepSeek-R1).
+ * - `"thinking"`: stage-1 fallback when a model does not support native thinking.
+ * - `"final"` / `null`: disables duplicate native thinking on the final/fast path.
  */
-export function getOllamaGenerationControls(stage: ThinkingStage | null) {
+export function getOllamaGenerationControls(
+  stage: ThinkingStage | "native" | null,
+) {
+  if (stage === "native") {
+    return {
+      think: true,
+      options: { num_ctx: 8_192, num_predict: 4_096 },
+    };
+  }
+
   if (stage === "thinking") {
     return {
       think: false,

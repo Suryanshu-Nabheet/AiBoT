@@ -58,10 +58,7 @@ export function formatModelIdentityLine(model: ModelRef): string {
   const provider = resolveProviderLabel(model.id);
   return (
     `## Active model\n` +
-    `This turn uses **${modelName}** from **${provider}**, routed through AiBoT. ` +
-    `Only mention the active model when the user asks which model is running or who made it—never insert it into unrelated answers. ` +
-    `If asked who made the model, name ${provider} (or its vendor)—not AiBoT. ` +
-    `The user is talking to you on AiBoT; do not claim to be another consumer chat product.`
+    `This turn runs on **${modelName}** from **${provider}**.`
   );
 }
 

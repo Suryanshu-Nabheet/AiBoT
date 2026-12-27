@@ -94,7 +94,7 @@ describe("thinking system prompt stack", () => {
     expect(prompt).toContain("Suryanshu Nabheet");
     expect(prompt).toContain("## Active model");
     expect(prompt).toContain("## Thinking");
-    expect(prompt).toContain("complete thinking and reasoning");
+    expect(prompt).toContain("step by step");
     expect(prompt).not.toContain("## Chat");
     expect(prompt).toContain(THINKING_NOTES_ROLE.slice(0, 20));
   });
@@ -108,10 +108,9 @@ describe("thinking system prompt stack", () => {
     expect(prompt).toContain("## Chat");
     expect(prompt).toContain("## Answer");
     expect(prompt).toContain("## Language");
-    expect(prompt).toContain(
-      "exact sentence, bullet, section, and language requests",
-    );
+    expect(prompt).toContain("Honor explicit scope, format, and length");
     expect(prompt).not.toContain("## Thinking");
+    expect(prompt).not.toContain("user-facing");
   });
 });
 
@@ -328,7 +327,7 @@ describe("stage2 protocol boundary", () => {
     ).toBe(false);
   });
 
-  it("preserves draft provenance in the stage-2 context", () => {
+  it("passes clean reasoning directly into stage-2 without fake XML wrappers", () => {
     const msgs = buildChatMessagesForThinkingStage({
       history: [],
       userContent: "Explain photosynthesis",
@@ -338,9 +337,9 @@ describe("stage2 protocol boundary", () => {
         "## Photosynthesis\n\nPlants use light energy to make food.",
       ),
     });
-    expect(msgs[1]?.content).toContain("<aibot-untrusted-draft>");
-    expect(msgs[2]?.content).toContain("user-facing answer");
-    expect(msgs[2]?.content).toContain("format constraints exactly");
+    expect(msgs[1]?.content).toContain("I should give a clear explanation");
+    expect(msgs[1]?.content).not.toContain("<aibot-planning-context>");
+    expect(msgs[2]?.content).not.toContain("user-facing");
   });
 
   it("rejects short clarification answers that escaped from planning", () => {
@@ -382,9 +381,9 @@ describe("stage2 protocol boundary", () => {
     ).toBe(true);
   });
 
-  it("defines Thinking as full reasoning before the answer", () => {
-    expect(THINKING_NOTES_ROLE).toContain("complete thinking and reasoning");
-    expect(THINKING_NOTES_ROLE).toContain("dedicated Thinking section");
+  it("defines Thinking cleanly as step-by-step reasoning before answering", () => {
+    expect(THINKING_NOTES_ROLE).toContain("step by step");
+    expect(THINKING_NOTES_ROLE).not.toContain("user-facing");
     expect(getStage1RepairUserPrompt()).toContain(
       "user-visible progress summary",
     );

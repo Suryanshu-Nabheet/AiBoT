@@ -1673,6 +1673,84 @@ export function useChatSession({
             return next;
           });
 
+          // Prefer native single-pass thinking (e.g. Qwen3.5, Qwen3, DeepSeek-R1)
+          // so the model uses its real built-in reasoning stream without fake
+          // two-stage meta prompts. Fall back cleanly if the model does not support it.
+          const ollamaUser = toOllamaMessage(apiContent);
+          const nativePayload = {
+            model: ollamaModelName,
+            messages: [
+              {
+                role: "system",
+                content: [
+                  buildChatSystemPrompt({
+                    modelId: model,
+                    locale,
+                    documentWork: documentWorkActive,
+                  }),
+                  backgroundContextText,
+                ]
+                  .filter(Boolean)
+                  .join("\n\n"),
+              },
+              ...historyForOllama,
+              {
+                role: "user",
+                content: ollamaUser.content,
+                ...(ollamaUser.images ? { images: ollamaUser.images } : {}),
+              },
+            ],
+            stream: true,
+            ...getOllamaGenerationControls("native"),
+          };
+
+          const nativeRes = await postOllamaChat(
+            ollamaUrl,
+            nativePayload,
+            requestController.signal,
+          );
+          if (nativeRes.ok) {
+            await processStream(nativeRes, true, true, {
+              requestId,
+              tempId,
+              webSearchTrace,
+            });
+            return;
+          }
+
+          const nativeErrText = await nativeRes.text();
+          const unsupportedNativeThinking =
+            nativeRes.status === 400 &&
+            /does not support thinking|thinking is not supported|unknown field.*think/i.test(
+              nativeErrText,
+            );
+          if (!unsupportedNativeThinking) {
+            if (!isCurrentRequest()) return;
+            const err = assistantErrorFields(
+              locale,
+              nativeRes.status,
+              model,
+              apiKeys,
+              nativeErrText,
+              "ollama",
+            );
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempId
+                  ? {
+                      ...m,
+                      content: err.content,
+                      errorTitle: err.errorTitle,
+                      errorType: err.errorType,
+                      isError: true,
+                    }
+                  : m,
+              ),
+            );
+            finishRequest();
+            return;
+          }
+
           await runTwoStageThinking(
             tempId,
             true,
