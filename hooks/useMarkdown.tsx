@@ -16,13 +16,10 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactElement,
   type RefObject,
   type ReactNode,
 } from "react";
 import { Button } from "@/components/ui/button";
-import { ClipboardTextIcon, CheckIcon } from "@phosphor-icons/react";
-import SyntaxHighlighter from "react-syntax-highlighter";
 import { Streamdown } from "streamdown";
 import { toast } from "sonner";
 import {
@@ -35,7 +32,6 @@ import {
   RotateCcwIcon as ResetZoom,
   XIcon as Close,
 } from "lucide-react";
-import { atomOneDark } from "react-syntax-highlighter/dist/esm/styles/hljs";
 import { cn } from "@/lib/utils";
 import type { Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -50,6 +46,15 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DiagramGenerationProgress } from "@/components/ui/diagram-generation-progress";
 import { buildMermaidRepairCandidates } from "@/lib/chat/mermaid-repair";
 import { useTranslation } from "@/hooks/use-translation";
+import { RichCodeBlock } from "@/components/chat/rich-blocks/rich-code-block";
+import { ChartBlock } from "@/components/chat/rich-blocks/chart-block";
+import { InteractiveTable } from "@/components/chat/rich-blocks/interactive-table";
+import { CalloutBlockquote } from "@/components/chat/rich-blocks/callout-block";
+import {
+  QuizBlock,
+  StepsBlock,
+} from "@/components/chat/rich-blocks/interactive-learning";
+import { MetricsBlock } from "@/components/chat/rich-blocks/metrics-block";
 
 interface MermaidDiagramProps {
   source: string;
@@ -528,12 +533,7 @@ interface UseMarkdownOptions {
 }
 
 export const useMarkdown = (options: UseMarkdownOptions = {}) => {
-  const {
-    onCopy,
-    copied = false,
-    isWrapped = false,
-    isGenerating = false,
-  } = options;
+  const { onCopy, resolvedTheme = "dark", isGenerating = false } = options;
 
   // Preprocessing function
   const preprocessMarkdown = useMemo(
@@ -599,144 +599,192 @@ export const useMarkdown = (options: UseMarkdownOptions = {}) => {
         />
       ),
 
-      // Blockquotes
+      // Blockquotes & GitHub-style admonition callouts (> [!TIP], > [!WARNING], etc.)
       blockquote: ({ children }: any) => (
-        <blockquote className="border-l-2 border-border pl-3 py-1 my-3 bg-muted/30 rounded-r-lg italic text-muted-foreground">
-          {children}
-        </blockquote>
+        <CalloutBlockquote>{children}</CalloutBlockquote>
       ),
 
-      // Code blocks
+      // Interactive checkboxes for GFM task lists (- [ ] / - [x])
+      input: (props: any) => {
+        if (props.type === "checkbox") {
+          return (
+            <input
+              type="checkbox"
+              defaultChecked={Boolean(props.checked)}
+              className="mr-1.5 size-3.5 cursor-pointer rounded accent-primary align-middle"
+            />
+          );
+        }
+        return <input {...props} />;
+      },
+
+      // Code blocks — always unwrap <pre> around rich blocks (Mermaid, Chart, Quiz, Steps, Metrics, Code)
       pre({ children }: any) {
         if (isValidElement(children)) {
           const childProps = children.props as {
             role?: string;
+            children?: ReactNode;
+            className?: string;
+            node?: { properties?: { className?: string[] } };
           };
           if (childProps.role === "status") {
             return children;
           }
-        }
+          if (
+            children.type === MermaidDiagram ||
+            children.type === ChartBlock ||
+            children.type === QuizBlock ||
+            children.type === StepsBlock ||
+            children.type === MetricsBlock ||
+            children.type === RichCodeBlock
+          ) {
+            return children;
+          }
 
-        if (isValidElement(children) && children.type === MermaidDiagram) {
-          return children;
-        }
-
-        if (isValidElement(children)) {
-          const code = children as ReactElement<{
-            children?: ReactNode;
-            className?: string;
-            node?: { properties?: { className?: string[] } };
-          }>;
-          const codeText = String(code.props.children ?? "").trim();
+          const codeText = String(childProps.children ?? "").replace(/\n$/, "");
           const classNames = [
-            code.props.className,
-            ...(code.props.node?.properties?.className ?? []),
+            childProps.className,
+            ...(childProps.node?.properties?.className ?? []),
           ]
             .filter(Boolean)
             .join(" ");
-          if (/(?:^|\s)language-mermaid(?:\s|$)/i.test(classNames)) {
-            return children;
+          const langMatch = /language-([\w-]+)/i.exec(classNames);
+          const lang = langMatch?.[1]?.toLowerCase() ?? "";
+
+          if (lang === "mermaid") {
+            return (
+              <MermaidDiagram
+                source={codeText}
+                theme={resolvedTheme === "dark" ? "dark" : "default"}
+                isGenerating={isGenerating}
+              />
+            );
           }
-          const hasLanguage =
-            (code.props.node?.properties?.className?.length ?? 0) > 0;
+          if (lang === "chart") {
+            return (
+              <ChartBlock
+                source={codeText}
+                isGenerating={isGenerating}
+                resolvedTheme={resolvedTheme}
+              />
+            );
+          }
+          if (lang === "quiz") {
+            return <QuizBlock source={codeText} isGenerating={isGenerating} />;
+          }
+          if (lang === "steps" || lang === "checklist") {
+            return <StepsBlock source={codeText} isGenerating={isGenerating} />;
+          }
+          if (lang === "metrics" || lang === "kpi") {
+            return (
+              <MetricsBlock source={codeText} isGenerating={isGenerating} />
+            );
+          }
+
           const isMarkdownBlock =
+            !lang &&
             /\*\*[^*\n]+\*\*/.test(codeText) &&
             /(?:^|\n)\s*(?:[-*]\s|\d+[.)]\s|#{1,6}\s)/.test(codeText);
 
-          if (!hasLanguage && isMarkdownBlock) {
+          if (isMarkdownBlock) {
             return (
               <Streamdown mode="static" controls={false}>
                 {codeText}
               </Streamdown>
             );
           }
+
+          // Always render unfenced / indented / multi-line code blocks inside
+          // RichCodeBlock (never as stacked inline pill strips!).
+          return (
+            <RichCodeBlock
+              code={codeText}
+              language={lang || "text"}
+              resolvedTheme={resolvedTheme}
+              onCopy={onCopy}
+            />
+          );
         }
 
         return (
-          <pre className="my-3 max-w-full overflow-x-auto rounded-lg">
+          <pre className="my-3 max-w-full overflow-x-auto rounded-xl border border-border/70 bg-card p-3.5 font-mono text-xs leading-relaxed">
             {children}
           </pre>
         );
       },
 
       code(props: any) {
-        const { children, className, ...rest } = props;
-        const match = /language-(\w+)/.exec(className ?? "");
-        const isInline = !match;
+        const { children, className, node, ...rest } = props;
+        const match = /language-([\w-]+)/i.exec(className ?? "");
+        const lang = match?.[1]?.toLowerCase() ?? "";
         const codeContent = String(children).replace(/\n$/, "");
         const embeddedMermaid = codeContent.match(
           /^\s*(`{3,}|~{3,})\s*mermaid[^\n]*\n([\s\S]*?)(?:\n\s*(?:`{3,}|~{3,})\s*)?$/i,
         );
-        const isMermaid =
-          match?.[1].toLowerCase() === "mermaid" || !!embeddedMermaid;
+        const isMermaid = lang === "mermaid" || !!embeddedMermaid;
         const mermaidSource = embeddedMermaid?.[2] ?? codeContent;
 
         if (isMermaid) {
           return (
             <MermaidDiagram
               source={mermaidSource}
-              theme={options.resolvedTheme === "dark" ? "dark" : "default"}
+              theme={resolvedTheme === "dark" ? "dark" : "default"}
               isGenerating={isGenerating}
             />
           );
         }
 
-        const copyCode = async () => {
-          try {
-            await navigator.clipboard.writeText(codeContent);
-            onCopy?.(codeContent);
-          } catch (err) {
-            console.error("Failed to copy code:", err);
-          }
-        };
+        if (lang === "chart") {
+          return (
+            <ChartBlock
+              source={codeContent}
+              isGenerating={isGenerating}
+              resolvedTheme={resolvedTheme}
+            />
+          );
+        }
 
-        return isInline ? (
-          <code
-            className={cn(
-              "bg-muted text-muted-foreground rounded-md px-1 py-0.5 text-xs font-mono border",
-              className,
-            )}
-            {...rest}
-          >
-            {children}
-          </code>
-        ) : (
-          <div className="my-4 overflow-hidden rounded-lg border border-border bg-muted/30">
-            <div className="flex items-center justify-between bg-muted/50 px-3 py-1.5 text-xs border-b border-border">
-              <span className="font-medium text-muted-foreground">
-                {match ? match[1] : "text"}
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={copyCode}
-                  className="h-6 w-6 text-muted-foreground hover:text-foreground hover:bg-background/50 transition-colors rounded-sm"
-                  title={copied ? "Copied!" : "Copy code"}
-                >
-                  {copied ? (
-                    <CheckIcon className="h-3.5 w-3.5" />
-                  ) : (
-                    <ClipboardTextIcon className="h-3.5 w-3.5" />
-                  )}
-                </Button>
-              </div>
-            </div>
-            <SyntaxHighlighter
-              language={match ? match[1] : "text"}
-              style={atomOneDark}
-              customStyle={{
-                margin: 0,
-                padding: "0.75rem",
-                backgroundColor: "transparent",
-                fontSize: "0.75rem",
-                lineHeight: "1.4",
-              }}
-              wrapLongLines={isWrapped}
+        if (lang === "quiz") {
+          return <QuizBlock source={codeContent} isGenerating={isGenerating} />;
+        }
+
+        if (lang === "steps" || lang === "checklist") {
+          return (
+            <StepsBlock source={codeContent} isGenerating={isGenerating} />
+          );
+        }
+
+        if (lang === "metrics" || lang === "kpi") {
+          return (
+            <MetricsBlock source={codeContent} isGenerating={isGenerating} />
+          );
+        }
+
+        // Detect multi-line blocks even when no language tag is present.
+        const isBlock = Boolean(match) || codeContent.includes("\n");
+        void node;
+
+        if (!isBlock) {
+          return (
+            <code
+              className={cn(
+                "rounded-md border border-border/60 bg-muted/70 px-1.5 py-0.5 font-mono text-[12px] text-foreground",
+                className,
+              )}
+              {...rest}
             >
-              {codeContent}
-            </SyntaxHighlighter>
-          </div>
+              {children}
+            </code>
+          );
+        }
+
+        return (
+          <RichCodeBlock
+            code={codeContent}
+            language={lang || "text"}
+            resolvedTheme={resolvedTheme}
+            onCopy={onCopy}
+          />
         );
       },
 
@@ -762,32 +810,9 @@ export const useMarkdown = (options: UseMarkdownOptions = {}) => {
         </a>
       ),
 
-      // Tables
+      // Tables — upgraded automatically with sort, filter, copy, and CSV export
       table: ({ children }: any) => (
-        <div className="my-4 overflow-x-auto">
-          <table className="w-full border-collapse border border-border rounded-lg overflow-hidden text-sm">
-            {children}
-          </table>
-        </div>
-      ),
-      thead: ({ children }: any) => (
-        <thead className="bg-muted/50">{children}</thead>
-      ),
-      tbody: ({ children }: any) => (
-        <tbody className="divide-y divide-border">{children}</tbody>
-      ),
-      tr: ({ children }: any) => (
-        <tr className="hover:bg-muted/30 transition-colors">{children}</tr>
-      ),
-      th: ({ children }: any) => (
-        <th className="border border-border px-3 py-1.5 text-left font-semibold text-foreground text-xs">
-          {children}
-        </th>
-      ),
-      td: ({ children }: any) => (
-        <td className="border border-border px-3 py-1.5 text-foreground text-xs">
-          {children}
-        </td>
+        <InteractiveTable>{children}</InteractiveTable>
       ),
 
       // Horizontal rule
@@ -795,7 +820,7 @@ export const useMarkdown = (options: UseMarkdownOptions = {}) => {
         <hr className="my-6 border-0 h-px bg-gradient-to-r from-transparent via-border to-transparent" />
       ),
     }),
-    [onCopy, copied, isWrapped, options.resolvedTheme, isGenerating],
+    [onCopy, resolvedTheme, isGenerating],
   );
 
   // Remark and rehype plugins
