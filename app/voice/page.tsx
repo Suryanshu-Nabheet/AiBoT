@@ -7,17 +7,31 @@
 
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
-import { TextT, X, SpeakerHigh } from "@phosphor-icons/react";
-import { Button } from "@/components/ui/button";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Check,
+  Copy,
+  Loader2,
+  MessageSquareText,
+  Mic,
+  RotateCcw,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
+import { AnimatePresence, motion } from "framer-motion";
+import { useTheme } from "@/components/theme-provider";
+import { Button } from "@/components/ui/button";
+import { IconTooltip } from "@/components/ui/icon-tooltip";
+import {
+  VoicePoweredOrb,
+  type VoiceOrbState,
+} from "@/components/ui/voice-powered-orb";
+import { PageShell } from "@/components/layout/page-shell";
 import { cn } from "@/lib/utils";
 import { Message, Role } from "@/lib/types";
-import { motion, AnimatePresence } from "framer-motion";
-import { AIVoiceInput } from "@/components/ui/ai-voice-input";
-import AITextLoading from "@/components/ui/ai-text-loading";
-import AIVoiceOutput from "@/components/ui/ai-voice-output";
-import { PageShell } from "@/components/layout/page-shell";
 import { VOICE_MODEL_STORAGE_KEY } from "@/lib/voice/model";
 import {
   assembleSpeechTranscript,
@@ -44,16 +58,18 @@ function getSpeechRecognitionCtor(): BrowserSpeechConstructor | null {
 }
 
 export default function VoicePage() {
+  const router = useRouter();
+  const { resolvedTheme } = useTheme();
   const [messages, setMessages] = useState<Message[]>([]);
   const [showTranscript, setShowTranscript] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState("");
-  const [audioLevel, setAudioLevel] = useState(0);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const { t, locale } = useTranslation();
-  const { apiKeys, ollamaUrl } = useSettings();
+  const { apiKeys, ollamaUrl, availableModels } = useSettings();
   const { modelId } = useModel({
     storageKey: VOICE_MODEL_STORAGE_KEY,
     legacyStorageKey: "agent-voice-model",
@@ -66,14 +82,43 @@ export default function VoicePage() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const audioLevelRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const transcriptRef = useRef("");
   const messagesRef = useRef<Message[]>([]);
   const submittingRef = useRef(false);
+  const transcriptEndRef = useRef<HTMLDivElement>(null);
+
+  const activeModelLabel = useMemo(() => {
+    const found = availableModels.find((m) => m.id === modelId);
+    if (found?.name) return found.name.replace(" (Free)", "");
+    return modelId.replace(/^ollama\//, "");
+  }, [availableModels, modelId]);
+
+  const orbState: VoiceOrbState = isProcessing
+    ? "thinking"
+    : isSpeaking
+      ? "speaking"
+      : isListening
+        ? "listening"
+        : "idle";
+
+  const latestAssistantText = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i]?.role === Role.Assistant) return messages[i].content;
+    }
+    return "";
+  }, [messages]);
 
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+
+  useEffect(() => {
+    if (showTranscript) {
+      transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [showTranscript, messages.length]);
 
   // Restore saved voice messages after hydration.
   useEffect(() => {
@@ -101,8 +146,11 @@ export default function VoicePage() {
   }, []);
 
   useEffect(() => {
-    if (messages.length === 0) return;
     try {
+      if (messages.length === 0) {
+        window.sessionStorage.removeItem("voice-messages");
+        return;
+      }
       window.sessionStorage.setItem("voice-messages", JSON.stringify(messages));
     } catch (error) {
       console.warn("Could not save voice messages", error);
@@ -120,7 +168,7 @@ export default function VoicePage() {
     }
     mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
     mediaStreamRef.current = null;
-    setAudioLevel(0);
+    audioLevelRef.current = 0;
   }, []);
 
   const startAudioMeter = useCallback((stream: MediaStream) => {
@@ -134,7 +182,7 @@ export default function VoicePage() {
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.7;
+      analyser.smoothingTimeConstant = 0.72;
       source.connect(analyser);
       audioContextRef.current = ctx;
 
@@ -144,12 +192,12 @@ export default function VoicePage() {
         let sum = 0;
         for (let i = 0; i < buffer.length; i += 1) sum += buffer[i] ?? 0;
         const avg = sum / buffer.length / 255;
-        setAudioLevel(Math.min(1, avg * 2.4));
+        audioLevelRef.current = Math.min(1, avg * 2.8);
         rafRef.current = window.requestAnimationFrame(tick);
       };
       rafRef.current = window.requestAnimationFrame(tick);
     } catch {
-      // Equalizer metering is best-effort.
+      // Audio metering is best-effort.
     }
   }, []);
 
@@ -475,7 +523,7 @@ export default function VoicePage() {
     stopAudioMeter,
   ]);
 
-  const stopListening = useCallback(() => {
+  const stopActiveVoice = useCallback(() => {
     if (recognitionRef.current) {
       recognitionRef.current.stop();
     }
@@ -491,131 +539,365 @@ export default function VoicePage() {
     }
   }, [isSpeaking]);
 
-  return (
-    <PageShell className="relative bg-background font-sans text-foreground">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-primary/[0.06] via-background to-background" />
+  const handlePrimaryToggle = useCallback(() => {
+    if (isProcessing) return;
+    if (isListening || isSpeaking) {
+      stopActiveVoice();
+      return;
+    }
+    void startListening();
+  }, [isListening, isProcessing, isSpeaking, startListening, stopActiveVoice]);
 
-      <div className="relative z-50 flex w-full shrink-0 items-start justify-between gap-3 p-4 sm:p-6">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-            <SpeakerHigh className="size-6 text-primary" weight="bold" />
-            <span>
-              Ai <span className="text-primary">{t("models.voice")}</span>
-            </span>
-          </h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            className={cn(
-              "rounded-full transition-colors",
-              showTranscript ? "bg-primary/10 text-primary" : "hover:bg-muted",
+  const handleClearSession = useCallback(() => {
+    stopActiveVoice();
+    setMessages([]);
+    setLiveTranscript("");
+    transcriptRef.current = "";
+  }, [stopActiveVoice]);
+
+  const handleCopyMessage = useCallback(async (id: string, content: string) => {
+    await navigator.clipboard.writeText(content);
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId(null), 1500);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (showTranscript) {
+          setShowTranscript(false);
+          return;
+        }
+        if (isListening || isSpeaking) {
+          stopActiveVoice();
+        }
+        return;
+      }
+
+      if (event.code !== "Space") return;
+      const target = event.target as HTMLElement | null;
+      const isInteractive =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "BUTTON" ||
+        target?.isContentEditable;
+      if (isInteractive || showTranscript) return;
+      event.preventDefault();
+      handlePrimaryToggle();
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    handlePrimaryToggle,
+    isListening,
+    isSpeaking,
+    showTranscript,
+    stopActiveVoice,
+  ]);
+
+  const statusLabel =
+    orbState === "listening"
+      ? t("voice.listening")
+      : orbState === "thinking"
+        ? "Thinking…"
+        : orbState === "speaking"
+          ? t("voice.speaking")
+          : t("voice.clickToSpeak");
+
+  const captionText =
+    orbState === "listening"
+      ? liveTranscript
+      : orbState === "speaking"
+        ? latestAssistantText
+        : "";
+
+  return (
+    <PageShell className="relative overflow-hidden bg-background font-sans text-foreground">
+      {/* Subtle atmospheric backdrop matching the orb state */}
+      <div
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-0 transition-opacity duration-700",
+          "bg-[radial-gradient(circle_at_50%_46%,rgba(99,102,241,0.10)_0%,transparent_58%)]",
+          "dark:bg-[radial-gradient(circle_at_50%_46%,rgba(99,102,241,0.16)_0%,transparent_58%)]",
+          orbState !== "idle" && "opacity-100",
+        )}
+      />
+
+      {/* Minimal floating top bar */}
+      <div className="relative z-20 flex w-full shrink-0 items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="inline-flex max-w-[min(65vw,16rem)] items-center gap-2 rounded-full border border-border/60 bg-background/70 px-3 py-1.5 text-xs font-medium text-foreground/90 backdrop-blur-md">
+            <span
+              className={cn(
+                "size-1.5 shrink-0 rounded-full transition-colors duration-300",
+                orbState === "listening"
+                  ? "animate-pulse bg-cyan-500"
+                  : orbState === "thinking"
+                    ? "animate-pulse bg-violet-500"
+                    : orbState === "speaking"
+                      ? "bg-blue-500"
+                      : "bg-muted-foreground/45",
+              )}
+            />
+            <span className="truncate">{activeModelLabel}</span>
+            {hasWhisperKey && (
+              <span className="shrink-0 text-[10px] font-normal text-muted-foreground">
+                · HD
+              </span>
             )}
-            onClick={() => setShowTranscript((v) => !v)}
-            title={t("voice.toggleTranscript")}
-            aria-label={t("voice.toggleTranscript")}
-          >
-            <TextT className="size-5" />
-          </Button>
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {messages.length > 0 && (
+            <IconTooltip label="New voice chat" side="bottom" align="end">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={handleClearSession}
+                aria-label="New voice chat"
+                className="size-9 rounded-full text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
+              >
+                <RotateCcw className="size-4" />
+              </Button>
+            </IconTooltip>
+          )}
         </div>
       </div>
 
-      <div className="relative z-10 flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-hidden px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:py-10">
-        <div className="flex min-h-[220px] w-full max-w-xl items-center justify-center sm:min-h-[320px]">
-          <AnimatePresence mode="wait">
-            {isProcessing ? (
-              <motion.div
-                key="processing"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.25 }}
-                className="w-full"
-              >
-                <AITextLoading
-                  texts={["Transcribing...", "Thinking...", "Responding..."]}
-                  interval={1800}
-                />
-              </motion.div>
-            ) : isSpeaking ? (
-              <motion.div
-                key="speaking"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.25 }}
-                className="w-full"
-              >
-                <AIVoiceOutput isSpeaking={isSpeaking} onStop={stopListening} />
-              </motion.div>
-            ) : (
-              <motion.div
-                key="listening"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.25 }}
-                className="w-full"
-              >
-                <AIVoiceInput
-                  onStart={() => void startListening()}
-                  onStop={stopListening}
-                  isListening={isListening}
-                  isProcessing={false}
-                  isSpeaking={isSpeaking}
-                  audioLevel={audioLevel}
-                  liveTranscript={liveTranscript}
-                  engineLabel={
-                    hasWhisperKey
-                      ? "Whisper HD (OpenAI)"
-                      : "Live Speech Recognition"
-                  }
-                />
-              </motion.div>
+      {/* Continuous center-stage living orb */}
+      <div className="relative z-10 flex min-h-0 w-full flex-1 flex-col items-center justify-center px-6">
+        <VoicePoweredOrb
+          state={orbState}
+          audioLevelRef={audioLevelRef}
+          isDark={resolvedTheme !== "light"}
+          onClick={handlePrimaryToggle}
+          ariaLabel={
+            isListening
+              ? t("voice.aria.stop")
+              : isSpeaking
+                ? t("composer.stopSpeaking")
+                : t("voice.aria.start")
+          }
+          className="w-[min(68vw,310px)] sm:w-[330px]"
+        />
+
+        {/* Fixed-height status + live caption area so the orb never jumps */}
+        <div className="mt-6 flex min-h-[5.5rem] w-full max-w-lg flex-col items-center gap-2 text-center sm:mt-8">
+          <p
+            className={cn(
+              "text-sm font-medium tracking-tight transition-colors duration-300",
+              orbState === "thinking"
+                ? "animate-pulse text-violet-600 dark:text-violet-300"
+                : orbState === "listening"
+                  ? "text-cyan-700 dark:text-cyan-300"
+                  : orbState === "speaking"
+                    ? "text-blue-700 dark:text-blue-300"
+                    : "text-muted-foreground",
             )}
+          >
+            {statusLabel}
+          </p>
+
+          <AnimatePresence mode="wait">
+            {captionText ? (
+              <motion.p
+                key={orbState}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2 }}
+                className="line-clamp-3 max-w-md text-balance text-sm leading-relaxed text-foreground/80"
+              >
+                {captionText}
+              </motion.p>
+            ) : null}
           </AnimatePresence>
         </div>
       </div>
 
+      {/* Floating bottom control dock */}
+      <div className="relative z-20 flex w-full shrink-0 items-center justify-center gap-5 px-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-4 sm:gap-7 sm:pb-10">
+        <IconTooltip label={t("voice.toggleTranscript")} side="top">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setShowTranscript((v) => !v)}
+            aria-label={t("voice.toggleTranscript")}
+            className={cn(
+              "relative size-12 rounded-full border border-border/70 bg-muted/60 text-foreground/80 backdrop-blur-md transition-all hover:bg-muted hover:text-foreground active:scale-95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:hover:bg-white/[0.12]",
+              showTranscript &&
+                "border-primary/40 bg-primary/10 text-primary dark:border-primary/40 dark:bg-primary/15",
+            )}
+          >
+            <MessageSquareText className="size-5" strokeWidth={1.85} />
+            {messages.length > 0 && !showTranscript && (
+              <span
+                aria-hidden
+                className="absolute right-2.5 top-2.5 size-1.5 rounded-full bg-primary"
+              />
+            )}
+          </Button>
+        </IconTooltip>
+
+        <IconTooltip
+          label={
+            isProcessing
+              ? "Thinking…"
+              : isListening
+                ? t("voice.aria.stop")
+                : isSpeaking
+                  ? t("composer.stopSpeaking")
+                  : t("voice.aria.start")
+          }
+          side="top"
+        >
+          <button
+            type="button"
+            onClick={handlePrimaryToggle}
+            disabled={isProcessing}
+            aria-label={
+              isListening
+                ? t("voice.aria.stop")
+                : isSpeaking
+                  ? t("composer.stopSpeaking")
+                  : t("voice.aria.start")
+            }
+            className={cn(
+              "flex size-16 cursor-pointer items-center justify-center rounded-full shadow-lg transition-all duration-200 active:scale-95 disabled:cursor-wait disabled:opacity-80",
+              isListening
+                ? "bg-foreground text-background ring-4 ring-cyan-500/25 hover:opacity-90"
+                : isSpeaking
+                  ? "bg-foreground text-background ring-4 ring-blue-500/25 hover:opacity-90"
+                  : isProcessing
+                    ? "bg-muted text-muted-foreground"
+                    : "bg-primary text-primary-foreground hover:bg-primary/90",
+            )}
+          >
+            {isProcessing ? (
+              <Loader2 className="size-6 animate-spin" strokeWidth={2} />
+            ) : isListening || isSpeaking ? (
+              <Square className="size-5 fill-current" />
+            ) : (
+              <Mic className="size-6" strokeWidth={2} />
+            )}
+          </button>
+        </IconTooltip>
+
+        <IconTooltip label="Exit voice mode" side="top">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => {
+              stopActiveVoice();
+              router.push("/");
+            }}
+            aria-label="Exit voice mode"
+            className="size-12 rounded-full border border-border/70 bg-muted/60 text-foreground/80 backdrop-blur-md transition-all hover:bg-red-500/10 hover:text-red-500 hover:border-red-500/30 active:scale-95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:hover:bg-red-500/15 dark:hover:text-red-400"
+          >
+            <X className="size-5" strokeWidth={2} />
+          </Button>
+        </IconTooltip>
+      </div>
+
+      {/* Slide-over frosted transcript drawer */}
       <AnimatePresence>
         {showTranscript && (
           <motion.div
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={{ type: "spring", stiffness: 300, damping: 30 }}
-            className="absolute inset-y-0 right-0 z-[60] flex w-full max-w-full flex-col border-l border-border bg-background/95 shadow-2xl backdrop-blur-xl md:w-[min(400px,100vw)]"
+            transition={{ type: "spring", stiffness: 320, damping: 32 }}
+            className="absolute inset-y-0 right-0 z-[60] flex w-full max-w-full flex-col border-l border-border/60 bg-background/92 shadow-2xl backdrop-blur-2xl md:w-[min(390px,100vw)]"
           >
-            <div className="flex items-center justify-between border-b border-border p-4">
-              <h3 className="text-lg font-semibold text-foreground">
-                {t("voice.transcript")}
-              </h3>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setShowTranscript(false)}
-              >
-                <X className="size-5" />
-              </Button>
-            </div>
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              {messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={cn(
-                    "flex flex-col gap-1 rounded-xl border p-3 text-sm",
-                    msg.role === Role.User
-                      ? "ml-4 border-primary/20 bg-primary/10 text-foreground sm:ml-8"
-                      : "mr-4 border-border bg-card text-foreground sm:mr-8",
-                  )}
-                >
-                  <span className="text-[10px] font-bold uppercase opacity-60">
-                    {msg.role}
+            <div className="flex items-center justify-between border-b border-border/50 px-4 py-3.5">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-foreground">
+                  {t("voice.transcript")}
+                </h2>
+                {messages.length > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    {messages.length}
                   </span>
-                  <p className="leading-relaxed">{msg.content}</p>
-                </div>
-              ))}
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                {messages.length > 0 && (
+                  <IconTooltip label="Clear transcript" side="bottom">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={handleClearSession}
+                      aria-label="Clear transcript"
+                      className="size-8 rounded-full text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </IconTooltip>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setShowTranscript(false)}
+                  aria-label="Close transcript"
+                  className="size-8 rounded-full"
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+              {messages.length === 0 ? (
+                <p className="py-12 text-center text-sm text-muted-foreground">
+                  Start speaking to see the transcript here.
+                </p>
+              ) : (
+                messages.map((msg, index) => {
+                  const isUser = msg.role === Role.User;
+                  const msgKey = msg.id ?? `voice-msg-${index}`;
+                  return (
+                    <div
+                      key={msgKey}
+                      className={cn(
+                        "group relative flex flex-col gap-1 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed",
+                        isUser
+                          ? "ml-8 bg-muted text-foreground"
+                          : "mr-6 border border-border/50 bg-card/80 text-foreground",
+                      )}
+                    >
+                      <p className="whitespace-pre-wrap break-words">
+                        {msg.content}
+                      </p>
+                      {!isUser && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyMessage(msgKey, msg.content)
+                          }
+                          aria-label={t("chat.message.copy")}
+                          className="mt-0.5 inline-flex w-fit items-center gap-1 text-[11px] text-muted-foreground opacity-70 transition-opacity hover:text-foreground hover:opacity-100"
+                        >
+                          {copiedId === msgKey ? (
+                            <Check className="size-3" />
+                          ) : (
+                            <Copy className="size-3" />
+                          )}
+                          <span>{copiedId === msgKey ? "Copied" : "Copy"}</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+              <div ref={transcriptEndRef} />
             </div>
           </motion.div>
         )}
