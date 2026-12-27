@@ -31,135 +31,125 @@ const VERTEX_SHADER = `
   }
 `;
 
-// Fluid iridescent GLSL orb inspired by voice-powered WebGL shader orbs.
+// Full-volume liquid-cloud sphere inspired by ChatGPT Voice Mode:
+// soft billowing cerulean/cobalt/white clouds swirling inside a smooth 3D marble.
 const FRAGMENT_SHADER = `
   precision highp float;
 
   varying vec2 vUv;
 
   uniform float uTime;
-  uniform float uRot;
   uniform float uEnergy;
   uniform float uLightMode;
-  uniform vec3 uColorA;
-  uniform vec3 uColorB;
-  uniform vec3 uColorC;
+  uniform vec3 uDeep;
+  uniform vec3 uMid;
+  uniform vec3 uCloud;
+  uniform vec3 uHighlight;
 
-  // Compact 3D simplex noise (Ashima Arts)
-  vec3 hash33(vec3 p3) {
-    p3 = fract(p3 * vec3(0.1031, 0.11369, 0.13787));
-    p3 += dot(p3, p3.yxz + 19.19);
-    return -1.0 + 2.0 * fract(vec3(
-      p3.x + p3.y,
-      p3.x + p3.z,
-      p3.y + p3.z
-    ) * p3.zyx);
+  // Hash + smooth 3D value noise for silky painterly cloud folds (no harsh rings)
+  float hash(vec3 p) {
+    p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
   }
 
-  float snoise3(vec3 p) {
-    const float K1 = 0.333333333;
-    const float K2 = 0.166666667;
-    vec3 i = floor(p + (p.x + p.y + p.z) * K1);
-    vec3 d0 = p - (i - (i.x + i.y + i.z) * K2);
-    vec3 e = step(vec3(0.0), d0 - d0.yzx);
-    vec3 i1 = e * (1.0 - e.zxy);
-    vec3 i2 = 1.0 - e.zxy * (1.0 - e);
-    vec3 d1 = d0 - (i1 - K2);
-    vec3 d2 = d0 - (i2 - K1);
-    vec3 d3 = d0 - 0.5;
-    vec4 h = max(0.6 - vec4(dot(d0, d0), dot(d1, d1), dot(d2, d2), dot(d3, d3)), 0.0);
-    vec4 n = h * h * h * h * vec4(
-      dot(d0, hash33(i)),
-      dot(d1, hash33(i + i1)),
-      dot(d2, hash33(i + i2)),
-      dot(d3, hash33(i + 1.0))
+  float noise(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+
+    return mix(
+      mix(
+        mix(hash(i + vec3(0, 0, 0)), hash(i + vec3(1, 0, 0)), f.x),
+        mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x),
+        f.y
+      ),
+      mix(
+        mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x),
+        mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x),
+        f.y
+      ),
+      f.z
     );
-    return dot(vec4(31.316), n);
   }
 
-  float light1(float intensity, float attenuation, float dist) {
-    return intensity / (1.0 + dist * attenuation);
-  }
-
-  float light2(float intensity, float attenuation, float dist) {
-    return intensity / (1.0 + dist * dist * attenuation);
+  float fbm(vec3 p) {
+    float v = 0.0;
+    float a = 0.5;
+    vec3 shift = vec3(100.0);
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p = p * 2.02 + shift;
+      a *= 0.5;
+    }
+    return v;
   }
 
   void main() {
-    vec2 centered = (vUv - 0.5) * 2.0;
+    vec2 p = (vUv - 0.5) * 2.0;
+    float radius = 0.86;
+    float r = length(p);
 
-    // Gentle rotation driven by accumulated velocity
-    float s = sin(uRot);
-    float c = cos(uRot);
-    vec2 uv = vec2(c * centered.x - s * centered.y, s * centered.x + c * centered.y);
+    // Subtle soft ambient glow outside the solid sphere
+    float halo = exp(-max(r - radius, 0.0) * 6.5) * (0.28 + uEnergy * 0.16);
+    float haloDark = halo * (1.0 - uLightMode * 0.65);
 
-    float r = length(uv);
-    float invR = r > 0.0001 ? 1.0 / r : 0.0;
-    float ang = atan(uv.y, uv.x);
+    // Soft anti-aliased sphere mask for a silky, weightless silhouette
+    float sphereMask = 1.0 - smoothstep(radius - 0.026, radius + 0.012, r);
+    if (sphereMask <= 0.001 && haloDark <= 0.002) {
+      gl_FragColor = vec4(0.0);
+      return;
+    }
 
-    // Organic voice-reactive surface warping
-    float n1 = snoise3(vec3(uv * 1.15, uTime * 0.42));
-    float n2 = snoise3(vec3(uv * 2.1 - n1 * 0.35, uTime * 0.55 + 4.2));
-    float ripple = sin(ang * 3.0 + uTime * 1.6) * 0.018 * uEnergy;
-    float warped = r + (n1 * 0.055 + n2 * 0.028) * (0.45 + uEnergy * 0.95) + ripple;
+    // Reconstruct true 3D sphere surface normal for volumetric lighting & wrapping
+    vec2 sp = p / radius;
+    float sr2 = dot(sp, sp);
+    float sz = sqrt(max(0.0, 1.0 - sr2));
+    vec3 normal = normalize(vec3(sp, sz));
 
-    // Iridescent inner ring radius reacts smoothly to voice energy
-    float innerRadius = 0.56 - uEnergy * 0.04;
-    float r0 = mix(innerRadius, 1.0, 0.42);
-    float d0 = distance(uv, (r0 * invR) * uv);
-    float v0 = light1(1.0 + uEnergy * 0.25, 10.5 - uEnergy * 2.2, d0);
-    v0 *= smoothstep(r0 * 1.08, r0, warped);
-
-    // Flowing angular gradient across three harmonious hues
-    float cl = cos(ang + uTime * 1.3 + n1 * 1.1) * 0.5 + 0.5;
-    float cl2 = sin(ang * 2.0 - uTime * 0.9 + n2 * 0.8) * 0.5 + 0.5;
-    vec3 col = mix(uColorA, uColorB, cl);
-    col = mix(col, uColorC, cl2 * 0.55);
-
-    // Orbiting specular highlight inside the shell
-    float a = uTime * -0.95;
-    vec2 pos = vec2(cos(a), sin(a)) * (r0 * 0.92);
-    float d = distance(uv, pos);
-    float v1 = light2(1.45 + uEnergy * 0.65, 5.2, d);
-    v1 *= light1(1.0, 42.0, d0);
-
-    // Crisp outer rim + silky translucent interior fill
-    float outerMask = smoothstep(0.98, 0.82, warped);
-    float innerFill = smoothstep(0.86, 0.0, warped);
-    float rim = smoothstep(0.64, 0.78, warped) * smoothstep(0.96, 0.76, warped);
-
-    // Second soft fluid swirl inside the core (ChatGPT-inspired atmospheric depth)
-    float coreSwirl = snoise3(vec3(uv * 1.65 + vec2(0.0, -uTime * 0.25), uTime * 0.35 + 9.0));
-    vec3 coreColor = mix(uColorC, uColorA, smoothstep(-0.6, 0.7, coreSwirl));
-    vec3 shellGlow = col * (v0 * 1.15 + rim * (0.65 + uEnergy * 0.45)) + vec3(1.0) * v1 * 0.42;
-
-    // Combine shell, soft atmospheric core, and outer aura
-    float aura = smoothstep(1.0, 0.52, r) * (0.22 + uEnergy * 0.14);
-    vec3 darkFinal = coreColor * innerFill * (0.38 + uEnergy * 0.26)
-                   + shellGlow * outerMask
-                   + mix(uColorA, uColorB, 0.5) * aura * 0.45;
-    float darkAlpha = clamp(
-      innerFill * 0.68 + v0 * 0.95 + rim * 0.8 + v1 * 0.5 + aura * 0.55,
-      0.0,
-      1.0
+    // Domain-warped billowing cloud flow on the sphere surface
+    float t = uTime;
+    vec3 pos = normal * 1.45;
+    vec3 warp1 = vec3(
+      fbm(pos + vec3(t * 0.22, -t * 0.14, t * 0.1)),
+      fbm(pos + vec3(-t * 0.16, t * 0.2, 4.3)),
+      fbm(pos + vec3(t * 0.12, t * 0.18, -t * 0.15 + 8.1))
     );
+    float cloudA = fbm(pos * 1.15 + warp1 * (1.15 + uEnergy * 0.45) + vec3(0.0, -t * 0.18, t * 0.08));
+    float cloudB = fbm(pos * 1.85 - warp1 * 0.9 + vec3(t * 0.14, t * 0.1, 2.7));
 
-    // Light mode: pearlescent, rich pastel-to-saturated glass sphere
-    vec3 lightCore = mix(vec3(0.96, 0.97, 1.0), coreColor, 0.42 + uEnergy * 0.22);
-    vec3 lightShell = mix(col, mix(uColorA, uColorB, 0.5), 0.25) * (0.78 + v1 * 0.35);
-    vec3 lightFinal = mix(lightCore, lightShell, clamp(v0 * 0.85 + rim * 0.72 + (1.0 - innerFill) * 0.35, 0.0, 1.0));
-    float lightAlpha = clamp(
-      smoothstep(0.99, 0.72, warped) * (0.86 + uEnergy * 0.1) + aura * 0.35,
-      0.0,
-      1.0
-    );
+    float billow = smoothstep(0.22, 0.78, cloudA);
+    float wisps = smoothstep(0.36, 0.88, cloudB);
 
-    vec3 rgb = mix(darkFinal, lightFinal, uLightMode);
-    float alpha = mix(darkAlpha, lightAlpha, uLightMode);
+    // Blend sky base -> vibrant cerulean mid -> soft white cloud wisps
+    vec3 col = mix(uDeep, uMid, billow);
+    col = mix(col, uCloud, wisps * (0.68 + uEnergy * 0.16));
 
-    // Edge vignette so quad borders are never visible
-    alpha *= smoothstep(1.0, 0.86, r);
-    gl_FragColor = vec4(rgb * alpha, alpha);
+    // Airy, weightless volumetric lighting (no dark planet rim)
+    vec3 lightDir = normalize(vec3(-0.28, 0.46, 0.84));
+    float diffuse = clamp(dot(normal, lightDir), 0.0, 1.0);
+    col *= mix(0.89, 1.05, diffuse);
+
+    // Soft bright inner rim luminance for the signature frosted sky-orb edge
+    float fresnel = pow(1.0 - sz, 2.2);
+    col = mix(col, uHighlight, fresnel * (0.58 + uEnergy * 0.12));
+
+    // Delicate glossy highlight near upper center-left
+    float spec = pow(clamp(dot(normal, normalize(vec3(-0.24, 0.52, 0.82))), 0.0, 1.0), 8.0);
+    col += vec3(1.0) * spec * (0.24 + uEnergy * 0.08);
+
+    // Gentle bottom internal bounce
+    float bottomBounce = smoothstep(0.4, -0.9, sp.y) * smoothstep(1.0, 0.2, sr2);
+    col += uHighlight * bottomBounce * 0.18;
+
+    vec3 haloColor = mix(uMid, uHighlight, 0.55);
+    float outerFade = smoothstep(1.0, 0.84, r);
+    float haloAlpha = haloDark * (1.0 - sphereMask) * outerFade;
+    vec3 premulRgb = col * sphereMask + haloColor * haloAlpha;
+    float finalAlpha = clamp(sphereMask + haloAlpha, 0.0, 1.0);
+
+    // Output already premultiplied (blendFunc ONE, ONE_MINUS_SRC_ALPHA) to avoid dark edge fringes.
+    gl_FragColor = vec4(premulRgb, finalAlpha);
   }
 `;
 
@@ -182,45 +172,51 @@ function compileShader(
 const STATE_PALETTES: Record<
   VoiceOrbState,
   {
-    a: [number, number, number];
-    b: [number, number, number];
-    c: [number, number, number];
+    deep: [number, number, number];
+    mid: [number, number, number];
+    cloud: [number, number, number];
+    highlight: [number, number, number];
     speed: number;
     baseEnergy: number;
     scale: number;
   }
 > = {
+  // Iconic ChatGPT-inspired sky & cloud palette
   idle: {
-    a: [0.38, 0.46, 0.96],
-    b: [0.22, 0.74, 0.98],
-    c: [0.56, 0.36, 0.96],
-    speed: 0.24,
-    baseEnergy: 0.1,
+    deep: [0.22, 0.56, 0.94],
+    mid: [0.46, 0.78, 0.99],
+    cloud: [0.95, 0.98, 1.0],
+    highlight: [0.84, 0.94, 1.0],
+    speed: 0.42,
+    baseEnergy: 0.08,
     scale: 1.0,
   },
   listening: {
-    a: [0.16, 0.68, 1.0],
-    b: [0.06, 0.86, 0.92],
-    c: [0.46, 0.42, 1.0],
-    speed: 0.55,
-    baseEnergy: 0.32,
-    scale: 1.04,
+    deep: [0.1, 0.52, 0.95],
+    mid: [0.3, 0.8, 1.0],
+    cloud: [0.97, 0.99, 1.0],
+    highlight: [0.76, 0.95, 1.0],
+    speed: 0.95,
+    baseEnergy: 0.3,
+    scale: 1.03,
   },
   thinking: {
-    a: [0.58, 0.32, 0.98],
-    b: [0.82, 0.34, 0.94],
-    c: [0.32, 0.54, 1.0],
-    speed: 1.25,
-    baseEnergy: 0.48,
-    scale: 0.98,
+    deep: [0.18, 0.42, 0.88],
+    mid: [0.44, 0.68, 0.98],
+    cloud: [0.9, 0.95, 1.0],
+    highlight: [0.74, 0.87, 1.0],
+    speed: 1.45,
+    baseEnergy: 0.45,
+    scale: 0.97,
   },
   speaking: {
-    a: [0.22, 0.56, 1.0],
-    b: [0.16, 0.88, 0.96],
-    c: [0.62, 0.38, 0.98],
-    speed: 0.78,
-    baseEnergy: 0.42,
-    scale: 1.05,
+    deep: [0.12, 0.54, 0.96],
+    mid: [0.38, 0.82, 1.0],
+    cloud: [0.98, 0.99, 1.0],
+    highlight: [0.84, 0.96, 1.0],
+    speed: 1.15,
+    baseEnergy: 0.38,
+    scale: 1.04,
   },
 };
 
@@ -301,12 +297,12 @@ export function VoicePoweredOrb({
 
     const uniforms = {
       uTime: gl.getUniformLocation(program, "uTime"),
-      uRot: gl.getUniformLocation(program, "uRot"),
       uEnergy: gl.getUniformLocation(program, "uEnergy"),
       uLightMode: gl.getUniformLocation(program, "uLightMode"),
-      uColorA: gl.getUniformLocation(program, "uColorA"),
-      uColorB: gl.getUniformLocation(program, "uColorB"),
-      uColorC: gl.getUniformLocation(program, "uColorC"),
+      uDeep: gl.getUniformLocation(program, "uDeep"),
+      uMid: gl.getUniformLocation(program, "uMid"),
+      uCloud: gl.getUniformLocation(program, "uCloud"),
+      uHighlight: gl.getUniformLocation(program, "uHighlight"),
     };
 
     const resize = () => {
@@ -329,21 +325,25 @@ export function VoicePoweredOrb({
     let rafId = 0;
     let lastTs = performance.now();
     let elapsed = 0;
-    let rot = 0;
     let energy = STATE_PALETTES[stateRef.current].baseEnergy;
     let scale = STATE_PALETTES[stateRef.current].scale;
     let lightMode = isDarkRef.current ? 0 : 1;
-    const colorA = [...STATE_PALETTES[stateRef.current].a] as [
+    const deep = [...STATE_PALETTES[stateRef.current].deep] as [
       number,
       number,
       number,
     ];
-    const colorB = [...STATE_PALETTES[stateRef.current].b] as [
+    const mid = [...STATE_PALETTES[stateRef.current].mid] as [
       number,
       number,
       number,
     ];
-    const colorC = [...STATE_PALETTES[stateRef.current].c] as [
+    const cloud = [...STATE_PALETTES[stateRef.current].cloud] as [
+      number,
+      number,
+      number,
+    ];
+    const highlight = [...STATE_PALETTES[stateRef.current].highlight] as [
       number,
       number,
       number,
@@ -362,38 +362,37 @@ export function VoicePoweredOrb({
 
       let targetEnergy = target.baseEnergy;
       if (currentState === "listening") {
-        targetEnergy = Math.min(1, target.baseEnergy + liveLevel * 0.85);
+        targetEnergy = Math.min(1, target.baseEnergy + liveLevel * 0.72);
       } else if (currentState === "speaking") {
-        // Smooth natural voice cadence oscillation
         const cadence =
           0.5 +
-          0.32 * Math.sin(elapsed * 6.5) +
-          0.18 * Math.sin(elapsed * 11.2 + 1.1);
-        targetEnergy = Math.min(1, 0.25 + cadence * 0.58);
+          0.3 * Math.sin(elapsed * 5.2) +
+          0.2 * Math.sin(elapsed * 9.1 + 0.9);
+        targetEnergy = Math.min(1, 0.2 + cadence * 0.52);
       } else if (currentState === "thinking") {
-        targetEnergy = 0.42 + 0.14 * Math.sin(elapsed * 3.1);
+        targetEnergy = 0.38 + 0.12 * Math.sin(elapsed * 2.8);
       }
 
-      const smooth = 1 - Math.exp(-dt * 5.5);
-      const fastSmooth = 1 - Math.exp(-dt * 12);
+      const smooth = 1 - Math.exp(-dt * 4.5);
+      const fastSmooth = 1 - Math.exp(-dt * 10);
 
       energy = lerp(energy, targetEnergy, fastSmooth);
       const targetScale =
         target.scale +
-        (currentState === "listening" ? liveLevel * 0.1 : 0) +
-        (currentState === "speaking" ? energy * 0.065 : 0);
+        (currentState === "listening" ? liveLevel * 0.085 : 0) +
+        (currentState === "speaking" ? energy * 0.055 : 0);
       scale = lerp(scale, targetScale, fastSmooth);
       lightMode = lerp(lightMode, isDarkRef.current ? 0 : 1, smooth);
 
       for (let i = 0; i < 3; i += 1) {
-        colorA[i] = lerp(colorA[i], target.a[i], smooth);
-        colorB[i] = lerp(colorB[i], target.b[i], smooth);
-        colorC[i] = lerp(colorC[i], target.c[i], smooth);
+        deep[i] = lerp(deep[i], target.deep[i], smooth);
+        mid[i] = lerp(mid[i], target.mid[i], smooth);
+        cloud[i] = lerp(cloud[i], target.cloud[i], smooth);
+        highlight[i] = lerp(highlight[i], target.highlight[i], smooth);
       }
 
       if (!prefersReducedMotion) {
-        elapsed += dt * (0.85 + energy * 0.75);
-        rot += dt * (target.speed + energy * 0.65);
+        elapsed += dt * (target.speed + energy * 0.55);
       }
 
       canvas.style.transform = `scale(${scale.toFixed(4)})`;
@@ -401,12 +400,12 @@ export function VoicePoweredOrb({
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform1f(uniforms.uTime, elapsed);
-      gl.uniform1f(uniforms.uRot, rot);
       gl.uniform1f(uniforms.uEnergy, energy);
       gl.uniform1f(uniforms.uLightMode, lightMode);
-      gl.uniform3fv(uniforms.uColorA, colorA);
-      gl.uniform3fv(uniforms.uColorB, colorB);
-      gl.uniform3fv(uniforms.uColorC, colorC);
+      gl.uniform3fv(uniforms.uDeep, deep);
+      gl.uniform3fv(uniforms.uMid, mid);
+      gl.uniform3fv(uniforms.uCloud, cloud);
+      gl.uniform3fv(uniforms.uHighlight, highlight);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
       rafId = window.requestAnimationFrame(frame);
@@ -424,42 +423,28 @@ export function VoicePoweredOrb({
     };
   }, [audioLevelRef]);
 
-  const glowClass =
-    state === "listening"
-      ? "bg-cyan-500/25 dark:bg-cyan-400/25"
-      : state === "thinking"
-        ? "bg-violet-500/25 dark:bg-violet-400/25"
-        : state === "speaking"
-          ? "bg-blue-500/25 dark:bg-blue-400/25"
-          : "bg-indigo-500/15 dark:bg-indigo-400/18";
-
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={ariaLabel}
       className={cn(
-        "group relative flex aspect-square cursor-pointer items-center justify-center rounded-full bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-4 focus-visible:ring-offset-background",
+        "group relative flex aspect-square cursor-pointer items-center justify-center rounded-full bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 focus-visible:ring-offset-4 focus-visible:ring-offset-background",
         className,
       )}
     >
-      {/* Soft ambient halo behind the orb */}
+      {/* Subtle grounded shadow in light mode */}
       <span
         aria-hidden
-        className={cn(
-          "pointer-events-none absolute inset-[8%] rounded-full blur-3xl transition-colors duration-700",
-          glowClass,
-          state !== "idle" && "scale-110",
-        )}
+        className="pointer-events-none absolute bottom-[6%] h-[10%] w-[58%] rounded-full bg-sky-500/15 blur-2xl dark:opacity-0"
       />
 
       {webglFailed ? (
         <span
           aria-hidden
           className={cn(
-            "relative size-[82%] rounded-full shadow-2xl transition-transform duration-500",
-            "bg-[radial-gradient(circle_at_30%_30%,#67e8f9_0%,#6366f1_42%,#7c3aed_78%,#1e1b4b_100%)]",
-            "dark:bg-[radial-gradient(circle_at_30%_30%,#38bdf8_0%,#6366f1_45%,#9333ea_80%,#09090b_100%)]",
+            "relative size-[86%] rounded-full shadow-[0_18px_50px_-14px_rgba(56,189,248,0.45)] transition-transform duration-500",
+            "bg-[radial-gradient(circle_at_35%_28%,#f0f9ff_0%,#93c5fd_28%,#38bdf8_58%,#2563eb_100%)]",
             state !== "idle" && "animate-pulse scale-105",
           )}
         />
@@ -468,10 +453,7 @@ export function VoicePoweredOrb({
           ref={containerRef}
           className="relative flex size-full items-center justify-center"
         >
-          <canvas
-            ref={canvasRef}
-            className="size-full will-change-transform transition-opacity duration-500"
-          />
+          <canvas ref={canvasRef} className="size-full will-change-transform" />
         </div>
       )}
     </button>

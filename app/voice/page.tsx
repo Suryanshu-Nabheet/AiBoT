@@ -10,6 +10,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AudioLines,
   Check,
   Copy,
   Loader2,
@@ -69,13 +70,12 @@ export default function VoicePage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const { t, locale } = useTranslation();
-  const { apiKeys, ollamaUrl, availableModels } = useSettings();
+  const { apiKeys, ollamaUrl } = useSettings();
   const { modelId } = useModel({
     storageKey: VOICE_MODEL_STORAGE_KEY,
     legacyStorageKey: "agent-voice-model",
   });
 
-  const hasWhisperKey = Boolean(apiKeys.openai?.trim());
   const synthRef = useRef<SpeechSynthesis | null>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -87,13 +87,7 @@ export default function VoicePage() {
   const transcriptRef = useRef("");
   const messagesRef = useRef<Message[]>([]);
   const submittingRef = useRef(false);
-  const transcriptEndRef = useRef<HTMLDivElement>(null);
-
-  const activeModelLabel = useMemo(() => {
-    const found = availableModels.find((m) => m.id === modelId);
-    if (found?.name) return found.name.replace(" (Free)", "");
-    return modelId.replace(/^ollama\//, "");
-  }, [availableModels, modelId]);
+  const transcriptScrollRef = useRef<HTMLDivElement>(null);
 
   const orbState: VoiceOrbState = isProcessing
     ? "thinking"
@@ -115,8 +109,10 @@ export default function VoicePage() {
   }, [messages]);
 
   useEffect(() => {
-    if (showTranscript) {
-      transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (!showTranscript) return;
+    const container = transcriptScrollRef.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
     }
   }, [showTranscript, messages.length]);
 
@@ -614,40 +610,26 @@ export default function VoicePage() {
 
   return (
     <PageShell className="relative overflow-hidden bg-background font-sans text-foreground">
-      {/* Subtle atmospheric backdrop matching the orb state */}
+      {/* Subtle atmospheric backdrop */}
       <div
         aria-hidden
         className={cn(
           "pointer-events-none absolute inset-0 transition-opacity duration-700",
-          "bg-[radial-gradient(circle_at_50%_46%,rgba(99,102,241,0.10)_0%,transparent_58%)]",
-          "dark:bg-[radial-gradient(circle_at_50%_46%,rgba(99,102,241,0.16)_0%,transparent_58%)]",
+          "bg-[radial-gradient(circle_at_50%_46%,rgba(56,189,248,0.08)_0%,transparent_58%)]",
+          "dark:bg-[radial-gradient(circle_at_50%_46%,rgba(56,189,248,0.12)_0%,transparent_58%)]",
           orbState !== "idle" && "opacity-100",
         )}
       />
 
       {/* Minimal floating top bar */}
-      <div className="relative z-20 flex w-full shrink-0 items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex max-w-[min(65vw,16rem)] items-center gap-2 rounded-full border border-border/60 bg-background/70 px-3 py-1.5 text-xs font-medium text-foreground/90 backdrop-blur-md">
-            <span
-              className={cn(
-                "size-1.5 shrink-0 rounded-full transition-colors duration-300",
-                orbState === "listening"
-                  ? "animate-pulse bg-cyan-500"
-                  : orbState === "thinking"
-                    ? "animate-pulse bg-violet-500"
-                    : orbState === "speaking"
-                      ? "bg-blue-500"
-                      : "bg-muted-foreground/45",
-              )}
-            />
-            <span className="truncate">{activeModelLabel}</span>
-            {hasWhisperKey && (
-              <span className="shrink-0 text-[10px] font-normal text-muted-foreground">
-                · HD
-              </span>
-            )}
+      <div className="relative z-20 flex w-full shrink-0 items-center justify-between gap-3 px-4 py-3.5 sm:px-6 sm:py-4">
+        <div className="flex items-center gap-2">
+          <span className="flex size-8 items-center justify-center rounded-full bg-sky-500/10 text-sky-600 dark:bg-sky-400/12 dark:text-sky-400">
+            <AudioLines className="size-4" strokeWidth={2} />
           </span>
+          <h1 className="text-[15px] font-semibold tracking-tight text-foreground">
+            {t("models.voice")}
+          </h1>
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -682,20 +664,20 @@ export default function VoicePage() {
                 ? t("composer.stopSpeaking")
                 : t("voice.aria.start")
           }
-          className="w-[min(68vw,310px)] sm:w-[330px]"
+          className="w-[min(66vw,290px)] sm:w-[310px]"
         />
 
         {/* Fixed-height status + live caption area so the orb never jumps */}
-        <div className="mt-6 flex min-h-[5.5rem] w-full max-w-lg flex-col items-center gap-2 text-center sm:mt-8">
+        <div className="mt-5 flex min-h-[5.5rem] w-full max-w-lg flex-col items-center gap-2 text-center sm:mt-7">
           <p
             className={cn(
               "text-sm font-medium tracking-tight transition-colors duration-300",
               orbState === "thinking"
-                ? "animate-pulse text-violet-600 dark:text-violet-300"
+                ? "animate-pulse text-sky-600 dark:text-sky-300"
                 : orbState === "listening"
-                  ? "text-cyan-700 dark:text-cyan-300"
+                  ? "text-sky-700 dark:text-sky-300"
                   : orbState === "speaking"
-                    ? "text-blue-700 dark:text-blue-300"
+                    ? "text-blue-700 dark:text-sky-300"
                     : "text-muted-foreground",
             )}
           >
@@ -709,7 +691,7 @@ export default function VoicePage() {
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.18 }}
                 className="line-clamp-3 max-w-md text-balance text-sm leading-relaxed text-foreground/80"
               >
                 {captionText}
@@ -729,16 +711,16 @@ export default function VoicePage() {
             onClick={() => setShowTranscript((v) => !v)}
             aria-label={t("voice.toggleTranscript")}
             className={cn(
-              "relative size-12 rounded-full border border-border/70 bg-muted/60 text-foreground/80 backdrop-blur-md transition-all hover:bg-muted hover:text-foreground active:scale-95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:hover:bg-white/[0.12]",
+              "relative size-12 rounded-full border border-border/70 bg-muted/60 text-foreground/80 transition-colors hover:bg-muted hover:text-foreground active:scale-95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:hover:bg-white/[0.12]",
               showTranscript &&
-                "border-primary/40 bg-primary/10 text-primary dark:border-primary/40 dark:bg-primary/15",
+                "border-sky-500/40 bg-sky-500/10 text-sky-600 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300",
             )}
           >
             <MessageSquareText className="size-5" strokeWidth={1.85} />
             {messages.length > 0 && !showTranscript && (
               <span
                 aria-hidden
-                className="absolute right-2.5 top-2.5 size-1.5 rounded-full bg-primary"
+                className="absolute right-2.5 top-2.5 size-1.5 rounded-full bg-sky-500"
               />
             )}
           </Button>
@@ -770,12 +752,12 @@ export default function VoicePage() {
             className={cn(
               "flex size-16 cursor-pointer items-center justify-center rounded-full shadow-lg transition-all duration-200 active:scale-95 disabled:cursor-wait disabled:opacity-80",
               isListening
-                ? "bg-foreground text-background ring-4 ring-cyan-500/25 hover:opacity-90"
+                ? "bg-foreground text-background ring-4 ring-sky-500/25 hover:opacity-90"
                 : isSpeaking
                   ? "bg-foreground text-background ring-4 ring-blue-500/25 hover:opacity-90"
                   : isProcessing
                     ? "bg-muted text-muted-foreground"
-                    : "bg-primary text-primary-foreground hover:bg-primary/90",
+                    : "bg-sky-500 text-white hover:bg-sky-600",
             )}
           >
             {isProcessing ? (
@@ -798,22 +780,22 @@ export default function VoicePage() {
               router.push("/");
             }}
             aria-label="Exit voice mode"
-            className="size-12 rounded-full border border-border/70 bg-muted/60 text-foreground/80 backdrop-blur-md transition-all hover:bg-red-500/10 hover:text-red-500 hover:border-red-500/30 active:scale-95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:hover:bg-red-500/15 dark:hover:text-red-400"
+            className="size-12 rounded-full border border-border/70 bg-muted/60 text-foreground/80 transition-colors hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-500 active:scale-95 dark:border-white/[0.1] dark:bg-white/[0.06] dark:hover:bg-red-500/15 dark:hover:text-red-400"
           >
             <X className="size-5" strokeWidth={2} />
           </Button>
         </IconTooltip>
       </div>
 
-      {/* Slide-over frosted transcript drawer */}
+      {/* Smooth zero-jitter slide-over transcript drawer */}
       <AnimatePresence>
         {showTranscript && (
-          <motion.div
+          <motion.aside
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={{ type: "spring", stiffness: 320, damping: 32 }}
-            className="absolute inset-y-0 right-0 z-[60] flex w-full max-w-full flex-col border-l border-border/60 bg-background/92 shadow-2xl backdrop-blur-2xl md:w-[min(390px,100vw)]"
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute inset-y-0 right-0 z-[60] flex w-full max-w-full transform-gpu flex-col border-l border-border/60 bg-background shadow-2xl will-change-transform md:w-[min(390px,100vw)]"
           >
             <div className="flex items-center justify-between border-b border-border/50 px-4 py-3.5">
               <div className="flex items-center gap-2">
@@ -854,7 +836,10 @@ export default function VoicePage() {
               </div>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            <div
+              ref={transcriptScrollRef}
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+            >
               {messages.length === 0 ? (
                 <p className="py-12 text-center text-sm text-muted-foreground">
                   Start speaking to see the transcript here.
@@ -870,7 +855,7 @@ export default function VoicePage() {
                         "group relative flex flex-col gap-1 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed",
                         isUser
                           ? "ml-8 bg-muted text-foreground"
-                          : "mr-6 border border-border/50 bg-card/80 text-foreground",
+                          : "mr-6 border border-border/50 bg-card text-foreground",
                       )}
                     >
                       <p className="whitespace-pre-wrap break-words">
@@ -897,9 +882,8 @@ export default function VoicePage() {
                   );
                 })
               )}
-              <div ref={transcriptEndRef} />
             </div>
-          </motion.div>
+          </motion.aside>
         )}
       </AnimatePresence>
     </PageShell>
