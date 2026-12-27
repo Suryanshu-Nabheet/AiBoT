@@ -5,6 +5,7 @@ import { IconTooltip } from "@/components/ui/icon-tooltip";
 import { cn } from "@/lib/utils";
 import type { TranslationKey } from "@/lib/i18n";
 import type { ChatAttachment } from "@/lib/chat/attachments";
+import type { StopSpeechOptions } from "@/hooks/use-chat-composer";
 
 type Translate = (
   key: TranslationKey,
@@ -20,6 +21,7 @@ interface ComposerPrimaryActionProps {
   hasDraft: boolean;
   query: string;
   onSpeechToggle?: () => void;
+  onStopSpeech?: (options?: StopSpeechOptions) => void;
   onStop?: () => void;
   onSendWhileLoading?: (prompt: string, attachments: ChatAttachment[]) => void;
   attachments: ChatAttachment[];
@@ -39,6 +41,7 @@ export function ComposerPrimaryAction({
   hasDraft,
   query,
   onSpeechToggle,
+  onStopSpeech,
   onStop,
   onSendWhileLoading,
   attachments,
@@ -85,6 +88,7 @@ export function ComposerPrimaryAction({
         <button
           type="button"
           onClick={() => {
+            onStopSpeech?.({ discard: true });
             onSendWhileLoading(query, attachments);
             onClearDraft();
             onRefocus?.();

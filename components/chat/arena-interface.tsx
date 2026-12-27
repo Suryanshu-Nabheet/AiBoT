@@ -135,7 +135,7 @@ export default function ArenaInterface({
     rightChat.isLoading && rightChat.turnPhase === "searching",
   );
 
-  const { isListening, onSpeechToggle } = useChatComposerSpeech(
+  const { isListening, onSpeechToggle, stopSpeech } = useChatComposerSpeech(
     setQuery,
     t,
     locale,
@@ -165,6 +165,7 @@ export default function ArenaInterface({
     const currentQuery = query;
     const currentAttachments = [...attachments]; // Capture current state
 
+    stopSpeech({ discard: true });
     setQuery("");
     setAttachments([]); // Clear immediately
 
@@ -184,6 +185,7 @@ export default function ArenaInterface({
   const handleQueueSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!query.trim() && attachments.length === 0) return;
+    stopSpeech({ discard: true });
     promptQueue.enqueue(query, attachments);
     setQuery("");
     setAttachments([]);
@@ -227,6 +229,7 @@ export default function ArenaInterface({
     prompt: string,
     draftAttachments: ChatAttachment[],
   ) => {
+    stopSpeech({ discard: true });
     void Promise.all([
       leftChat.handleSend(prompt, draftAttachments, undefined, false, true),
       rightChat.handleSend(prompt, draftAttachments, undefined, false, true),
@@ -262,6 +265,7 @@ export default function ArenaInterface({
       setAttachments={setAttachments}
       isListening={isListening}
       onSpeechToggle={onSpeechToggle}
+      onStopSpeech={stopSpeech}
       textareaRef={textareaRef}
       showModelSelector={false}
       placeholder={

@@ -75,7 +75,7 @@ export default function ChatInterface({
     t,
     isSearchingWeb,
   );
-  const { isListening, onSpeechToggle } = useChatComposerSpeech(
+  const { isListening, onSpeechToggle, stopSpeech } = useChatComposerSpeech(
     setQuery,
     t,
     locale,
@@ -172,6 +172,7 @@ export default function ChatInterface({
 
   const handleCreateChat = (e: React.FormEvent) => {
     e.preventDefault();
+    stopSpeech({ discard: true });
     if (isLoading) {
       promptQueue.enqueue(query, attachments);
       setQuery("");
@@ -192,12 +193,14 @@ export default function ChatInterface({
       prompt: string,
       queuedAttachments: ChatAttachment[],
     ) => {
+      stopSpeech({ discard: true });
       void handleSend(prompt, queuedAttachments, undefined, false, true);
     },
     attachments,
     setAttachments,
     isListening,
     onSpeechToggle,
+    onStopSpeech: stopSpeech,
     model,
     onModelChange: setModel,
     modelStorageKey: storageKey,

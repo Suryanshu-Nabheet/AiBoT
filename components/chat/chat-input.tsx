@@ -38,6 +38,7 @@ import { PromptQueue } from "./prompt-queue";
 import { ComposerModelSlot } from "./composer-model-slot";
 import { ComposerPrimaryAction } from "./composer-primary-action";
 import type { QueuedPrompt } from "@/hooks/use-prompt-queue";
+import type { StopSpeechOptions } from "@/hooks/use-chat-composer";
 
 interface ChatInputProps {
   query: string;
@@ -54,6 +55,7 @@ interface ChatInputProps {
   setAttachments: React.Dispatch<React.SetStateAction<ChatAttachment[]>>;
   isListening?: boolean;
   onSpeechToggle?: () => void;
+  onStopSpeech?: (options?: StopSpeechOptions) => void;
   model?: string;
   onModelChange?: (model: string) => void;
   modelStorageKey?: string;
@@ -85,6 +87,7 @@ export function ChatInput({
   setAttachments,
   isListening = false,
   onSpeechToggle,
+  onStopSpeech,
   model,
   onModelChange,
   modelStorageKey,
@@ -141,6 +144,7 @@ export function ChatInput({
     if (isLoading) {
       event.preventDefault();
       if (query.trim() || attachments.length > 0) {
+        onStopSpeech?.({ discard: true });
         onQueue?.(query, attachments);
         if (onQueue) {
           setQuery("");
@@ -154,6 +158,7 @@ export function ChatInput({
       event.preventDefault();
       return;
     }
+    onStopSpeech?.({ discard: true });
     onSubmit(event);
     refocusTextarea();
   };
@@ -341,7 +346,17 @@ export function ChatInput({
                   : "min-h-[44px] max-h-[min(35dvh,240px)] w-full px-2.5 pb-1 pt-2 text-[16px] leading-relaxed sm:min-h-[46px] sm:text-sm",
               )}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (e.key === "Escape" && isListening) {
+                  e.preventDefault();
+                  onStopSpeech?.({ discard: false });
+                  return;
+                }
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing &&
+                  e.keyCode !== 229
+                ) {
                   e.preventDefault();
                   requestFormSubmit();
                 }
@@ -420,6 +435,7 @@ export function ChatInput({
                   hasDraft={hasDraft}
                   query={query}
                   onSpeechToggle={onSpeechToggle}
+                  onStopSpeech={onStopSpeech}
                   onStop={onStop}
                   onSendWhileLoading={onSendWhileLoading}
                   attachments={attachments}

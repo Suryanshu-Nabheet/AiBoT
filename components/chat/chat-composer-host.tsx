@@ -4,6 +4,7 @@ import { ChatInput } from "./chat-input";
 import type { QueuedPrompt } from "@/hooks/use-prompt-queue";
 import type { ChatAttachment } from "@/lib/chat/attachments";
 import type { ComposerLayoutContext } from "@/lib/chat/composer-mode";
+import type { StopSpeechOptions } from "@/hooks/use-chat-composer";
 
 export type ChatComposerHostProps = {
   query: string;
@@ -16,6 +17,7 @@ export type ChatComposerHostProps = {
   setAttachments: React.Dispatch<React.SetStateAction<ChatAttachment[]>>;
   isListening?: boolean;
   onSpeechToggle?: () => void;
+  onStopSpeech?: (options?: StopSpeechOptions) => void;
   model?: string;
   onModelChange?: (model: string) => void;
   modelStorageKey?: string;
