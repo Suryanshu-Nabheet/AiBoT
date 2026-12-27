@@ -7,6 +7,10 @@ const searchBrave = vi.fn<() => Promise<WebSearchApiResult>>();
 const searchDuckDuckGo = vi.fn<() => Promise<WebSearchApiResult>>();
 const searchGoogleNews = vi.fn<() => Promise<WebSearchApiResult>>();
 const searchWikipediaEn = vi.fn<() => Promise<WebSearchApiResult>>();
+const searchGitHub = vi.fn<() => Promise<WebSearchApiResult>>();
+const searchHackerNews = vi.fn<() => Promise<WebSearchApiResult>>();
+const searchStackExchange = vi.fn<() => Promise<WebSearchApiResult>>();
+const searchMdn = vi.fn<() => Promise<WebSearchApiResult>>();
 
 vi.mock("@/lib/server/web-search/tavily", () => ({ searchTavily }));
 vi.mock("@/lib/server/web-search/bing", () => ({ searchBing }));
@@ -14,6 +18,12 @@ vi.mock("@/lib/server/web-search/brave", () => ({ searchBrave }));
 vi.mock("@/lib/server/web-search/duckduckgo", () => ({ searchDuckDuckGo }));
 vi.mock("@/lib/server/web-search/google-news", () => ({ searchGoogleNews }));
 vi.mock("@/lib/server/web-search/wikipedia", () => ({ searchWikipediaEn }));
+vi.mock("@/lib/server/web-search/github", () => ({ searchGitHub }));
+vi.mock("@/lib/server/web-search/hackernews", () => ({ searchHackerNews }));
+vi.mock("@/lib/server/web-search/stackexchange", () => ({
+  searchStackExchange,
+}));
+vi.mock("@/lib/server/web-search/mdn", () => ({ searchMdn }));
 
 describe("searchWeb orchestration", () => {
   beforeEach(() => {
@@ -23,12 +33,20 @@ describe("searchWeb orchestration", () => {
     searchDuckDuckGo.mockReset();
     searchGoogleNews.mockReset();
     searchWikipediaEn.mockReset();
+    searchGitHub.mockReset();
+    searchHackerNews.mockReset();
+    searchStackExchange.mockReset();
+    searchMdn.mockReset();
     searchTavily.mockResolvedValue({ query: "", results: [] });
     searchDuckDuckGo.mockResolvedValue({ query: "", results: [] });
     searchBing.mockResolvedValue({ query: "", results: [] });
     searchBrave.mockResolvedValue({ query: "", results: [] });
     searchGoogleNews.mockResolvedValue({ query: "", results: [] });
     searchWikipediaEn.mockResolvedValue({ query: "", results: [] });
+    searchGitHub.mockResolvedValue({ query: "", results: [] });
+    searchHackerNews.mockResolvedValue({ query: "", results: [] });
+    searchStackExchange.mockResolvedValue({ query: "", results: [] });
+    searchMdn.mockResolvedValue({ query: "", results: [] });
   });
 
   it("orchestrates Tavily hits with highest priority and rich snippets", async () => {
@@ -195,6 +213,11 @@ describe("searchWeb orchestration", () => {
       searchBrave,
       searchBing,
       searchWikipediaEn,
+      searchGoogleNews,
+      searchGitHub,
+      searchHackerNews,
+      searchStackExchange,
+      searchMdn,
     ]) {
       provider.mockRejectedValue(new Error("provider unavailable"));
     }
