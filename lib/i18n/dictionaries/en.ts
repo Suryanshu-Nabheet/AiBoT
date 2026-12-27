@@ -12,8 +12,8 @@ export const en = {
   "settings.breadcrumb": "SETTINGS /",
   "settings.section.general": "General",
   "settings.section.models": "Model Preferences",
-  "settings.section.apiKeys": "API Keys & Secrets",
-  "settings.section.localLlm": "Local LLM",
+  "settings.section.apiKeys": "API Keys",
+  "settings.section.localLlm": "Local Models",
   "settings.section.about": "About AiBoT",
   "settings.footer.edition": "Edition",
   "general.group.preferences": "Preferences",
@@ -27,8 +27,7 @@ export const en = {
   "general.language.desc":
     "The language used for the interface and AI replies.",
   "general.notifications.title": "Desktop Notifications",
-  "general.notifications.desc":
-    "Get alerted when AI finishes long reasoning tasks.",
+  "general.notifications.desc": "Get alerted when AI finishes long responses.",
   "general.notifications.enabled": "Desktop notifications enabled",
   "general.notifications.denied":
     "Notification permission was denied in your browser",
@@ -97,7 +96,7 @@ export const en = {
   "models.platformOptimized": "Platform Optimized",
   "models.voiceMode": "Voice mode",
   "models.voiceMode.desc":
-    "Default model for Voice mode. Uses the same BYOK keys as chat.",
+    "Default model for Voice mode. Uses the same API keys as chat.",
   "models.voice": "Voice",
   "models.voice.desc": "Voice conversation model",
   "models.external": "External Provider Models",
@@ -109,7 +108,7 @@ export const en = {
   "models.unlock.link": "API Keys",
 
   // API Keys
-  "apiKeys.title": "API Keys & Secrets",
+  "apiKeys.title": "API Keys",
   "apiKeys.subtitle":
     "Use your own keys to access specialized models or increase limits.",
   "apiKeys.enterKey": "Enter your {provider} secret key.",
@@ -122,11 +121,11 @@ export const en = {
   "apiKeys.storage.desc":
     "Your API keys stay on this device in local storage. They are sent only to the matching provider when you chat — never to AiBoT servers for storage.",
 
-  // Local LLM
-  "localLlm.title": "Local LLM (Ollama)",
+  // Local Models
+  "localLlm.title": "Local Models (Ollama)",
   "localLlm.subtitle":
     "Access open-weights model families directly on your own local device.",
-  "localLlm.endpoint": "Ollama Server Endpoint",
+  "localLlm.endpoint": "Ollama Server URL",
   "localLlm.hint":
     "Ensure Ollama is running on your machine. On macOS/Windows, make sure the Ollama application is active in the menu bar.",
   "localLlm.autoDetect": "Auto Detect",
@@ -150,9 +149,9 @@ export const en = {
     "Success! Connected to local Ollama via 127.0.0.1 loopback.",
   "localLlm.scan.fail":
     "Could not connect to Ollama. Production secure connections require CORS setup. Read troubleshooting steps below.",
-  "localLlm.diagnostics.title": "Local Connection Diagnostics",
+  "localLlm.diagnostics.title": "Connection Help",
   "localLlm.diagnostics.desc":
-    "Deployed secure websites (HTTPS) are blocked from accessing local API endpoints (http://localhost:11434) unless Cross-Origin Resource Sharing (CORS) is explicitly enabled on your machine.",
+    "Websites need permission (CORS) to connect to Ollama running on your computer (http://localhost:11434).",
   "localLlm.diagnostics.os": "Select Operating System",
   "localLlm.diagnostics.hide": "Hide Diagnostics",
   "localLlm.diagnostics.retry": "Retry Connection Scan",
@@ -204,26 +203,41 @@ export const en = {
 
   // Header / mode switcher
   "header.settings": "Settings",
-  "header.architecture": "Architecture",
+  "header.architecture": "Layout",
   "header.directChat": "Direct Chat",
   "header.arenaMode": "Arena Mode",
   "header.appSettings": "App Settings",
+  "header.searchCommands": "Search & commands",
 
   // Command palette (⌘K)
   "command.title": "Command Palette",
-  "command.description": "Search chats and run quick actions",
-  "command.placeholder": "What do you need?",
-  "command.empty": "No actions found.",
-  "command.group.actions": "Create",
+  "command.description": "Search chats, settings, themes, and quick actions",
+  "command.placeholder": "Type a command or search...",
+  "command.empty": "No matching commands or chats.",
+  "command.group.actions": "Actions",
+  "command.group.appearance": "Appearance",
+  "command.group.layout": "Layout",
+  "command.group.settings": "Settings",
   "command.group.navigate": "Navigate",
   "command.group.system": "System",
   "command.group.history": "Recent chats",
   "command.newChat": "New Chat",
-  "command.layout.direct": "Switch to Direct Chat",
-  "command.layout.arena": "Switch to Arena Mode",
-  "command.theme.light": "Switch to Light Mode",
-  "command.theme.dark": "Switch to Dark Mode",
+  "command.voiceMode": "Voice Mode",
+  "command.selectModel": "Select Model",
+  "command.toggleSidebar": "Toggle Sidebar",
+  "command.layout.direct": "Direct Chat",
+  "command.layout.arena": "Arena Mode (Compare Models)",
+  "command.theme.light": "Light Mode",
+  "command.theme.dark": "Dark Mode",
+  "command.theme.system": "System Theme",
+  "command.settings.general": "General Settings",
+  "command.settings.models": "Model Preferences",
+  "command.settings.apiKeys": "API Keys",
+  "command.settings.localModels": "Local Models (Ollama)",
+  "command.settings.about": "About AiBoT",
   "command.footer.hint": "↑↓ navigate · ↵ select · esc close",
+  "command.footer.shortcuts":
+    "{palette} Commands · {sidebar} Sidebar · {models} Models",
 
   // Chat
   "chat.welcome.greeting": "What can I help you with today?",
@@ -283,8 +297,8 @@ export const en = {
     "Hold ⌘ on Mac or Ctrl elsewhere and click to dictate",
   "composer.thinking": "Thinking mode",
 
-  "shortcut.toggleSidebar": "Toggle sidebar (⌘B)",
-  "shortcut.toggleModel": "Search models (⌘/)",
+  "shortcut.toggleSidebar": "Toggle sidebar ({shortcut})",
+  "shortcut.toggleModel": "Search models ({shortcut})",
   "composer.send": "Send message",
   "composer.stop": "Stop generating",
   "composer.queue.title": "Queued messages",

@@ -9,6 +9,7 @@
 
 import { useSidebar } from "@/components/ui/sidebar";
 import { useTranslation } from "@/hooks/use-translation";
+import { useModKey } from "@/hooks/use-mod-key";
 import { cn } from "@/lib/utils";
 import { SidebarSimple } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ import {
 export function SidebarToggle({ className }: { className?: string }) {
   const { toggleSidebar } = useSidebar();
   const { t } = useTranslation();
+  const { formatShortcut } = useModKey();
 
   return (
     <Tooltip>
@@ -49,7 +51,7 @@ export function SidebarToggle({ className }: { className?: string }) {
         sideOffset={8}
         className="hidden max-w-48 whitespace-normal px-2 py-1 text-center text-[10px] font-bold leading-snug md:block"
       >
-        {t("shortcut.toggleSidebar")}
+        {t("shortcut.toggleSidebar", { shortcut: formatShortcut("B") })}
       </TooltipContent>
     </Tooltip>
   );

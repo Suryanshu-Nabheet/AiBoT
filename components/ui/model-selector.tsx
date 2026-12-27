@@ -29,6 +29,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useTranslation } from "@/hooks/use-translation";
+import { useModKey } from "@/hooks/use-mod-key";
+import { getModelSearchKeywords } from "@/lib/command-palette/catalog";
 import { BrandIcon } from "@/components/ui/brand-icon";
 import {
   ThinkingModeSwitch,
@@ -81,6 +83,7 @@ function ModelListItem({
   return (
     <CommandItem
       value={`${label} ${model.id}`}
+      keywords={getModelSearchKeywords(model)}
       onSelect={onSelect}
       className="cursor-pointer flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm aria-selected:bg-blue-500/10 dark:aria-selected:bg-blue-400/15"
     >
@@ -172,6 +175,7 @@ export function ModelSelector({
   const modelSearchRef = useRef<HTMLInputElement>(null);
   const focusSearchOnOpenRef = useRef(false);
   const { t } = useTranslation();
+  const { formatShortcut } = useModKey();
   const { availableModels, enabledModels } = useSettings();
 
   const filteredModels = useMemo(() => {
@@ -223,8 +227,17 @@ export function ModelSelector({
       setOpen(true);
     };
 
+    const onOpenPicker = () => {
+      focusSearchOnOpenRef.current = true;
+      setOpen(true);
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("open-model-picker", onOpenPicker);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("open-model-picker", onOpenPicker);
+    };
   }, [enablePickerShortcut, disabled, focusModelSearch]);
 
   const handleValueChange = (newValue: string) => {
@@ -246,7 +259,11 @@ export function ModelSelector({
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <IconTooltip
-        label={enablePickerShortcut ? t("shortcut.toggleModel") : triggerLabel}
+        label={
+          enablePickerShortcut
+            ? t("shortcut.toggleModel", { shortcut: formatShortcut("/") })
+            : triggerLabel
+        }
         interactionActive={open}
       >
         <DropdownMenuTrigger asChild>

@@ -20,11 +20,14 @@ import { Button } from "@/components/ui/button";
 import { IconTooltip } from "@/components/ui/icon-tooltip";
 import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useTranslation } from "@/hooks/use-translation";
+import { useModKey } from "@/hooks/use-mod-key";
 
 export function AppFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isHomePage = pathname === "/" || pathname?.startsWith("/chat/");
   const { t } = useTranslation();
+  const { formatShortcut } = useModKey();
+  const searchCommandsLabel = `${t("header.searchCommands")} (${formatShortcut("K")})`;
 
   useEffect(() => {
     const flush = () => flushPendingConversationSaves();
@@ -50,7 +53,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
                 <div className="flex items-center gap-2">
                   <SidebarToggle />
                   <IconTooltip
-                    label={t("nav.search.placeholder")}
+                    label={searchCommandsLabel}
                     side="bottom"
                     align="start"
                     sideOffset={8}
@@ -59,7 +62,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
                       type="button"
                       variant="ghost"
                       size="icon"
-                      aria-label={t("nav.search.placeholder")}
+                      aria-label={searchCommandsLabel}
                       className="size-9 rounded-lg border border-sidebar-border bg-background p-0 text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() =>
                         window.dispatchEvent(new Event("open-command-palette"))

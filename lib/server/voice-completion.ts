@@ -54,7 +54,7 @@ export async function completeVoiceChat(params: {
       status: 400,
       body: {
         message:
-          "Local Ollama models are available in Chat and Arena. Pick a cloud or BYOK model for Voice.",
+          "Local Ollama models are available in Chat and Arena. Pick a cloud or API-key model for Voice.",
       },
     };
   }
