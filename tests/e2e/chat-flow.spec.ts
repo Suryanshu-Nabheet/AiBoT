@@ -331,6 +331,10 @@ flowchart TD
         }
       }
 
+      Object.defineProperty(window, "SpeechRecognition", {
+        configurable: true,
+        value: MockSpeechRecognition,
+      });
       Object.defineProperty(window, "webkitSpeechRecognition", {
         configurable: true,
         value: MockSpeechRecognition,

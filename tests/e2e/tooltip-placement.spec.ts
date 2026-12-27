@@ -10,14 +10,16 @@ import { test, expect } from "@playwright/test";
 test.describe("Header tooltip placement", () => {
   test("sidebar toggle tooltip does not overlap the adjacent search button", async ({
     page,
+    isMobile,
   }) => {
+    test.skip(isMobile, "Header hover tooltips are desktop-only.");
     await page.goto("/");
 
     const toggle = page.getByRole("button", { name: /toggle sidebar/i });
-    const search = page.getByRole("button", { name: /search chats/i });
+    const search = page.getByRole("button", { name: /search & commands/i });
     await toggle.hover();
 
-    const tooltip = page.getByText("Toggle sidebar (⌘B)", { exact: true });
+    const tooltip = page.getByText(/^Toggle sidebar \((⌘B|Ctrl\+B)\)$/);
     await expect(tooltip).toBeVisible();
 
     const [tooltipBox, searchBox] = await Promise.all([
@@ -36,7 +38,7 @@ test.describe("Header tooltip placement", () => {
 
     await search.hover();
     await expect(
-      page.getByText("Search chats...", { exact: true }),
+      page.getByText(/^Search & commands \((⌘K|Ctrl\+K)\)$/),
     ).toBeVisible();
   });
 });

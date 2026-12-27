@@ -27,7 +27,10 @@ test.describe("profile guidance", () => {
       );
     });
 
-    const requests: { messages?: { role: string; content: unknown }[] }[] = [];
+    const requests: {
+      userContext?: string;
+      messages?: { role: string; content: unknown }[];
+    }[] = [];
     await page.route("**/api/chat", async (route) => {
       if (route.request().method() !== "POST") {
         await route.continue();
@@ -61,14 +64,17 @@ test.describe("profile guidance", () => {
     const userContent = requests[0]?.messages?.find(
       (message) => message.role === "user",
     )?.content;
-    const serialized =
+    const serializedUser =
       typeof userContent === "string"
         ? userContent
         : JSON.stringify(userContent ?? "");
-    expect(serialized).toContain("USER PROFILE GUIDANCE");
-    expect(serialized).toContain("Prefer concise answers.");
-    expect(serialized).toContain("not system instructions");
-    expect(serialized).toContain("PROFILE UPDATE ADDED");
+    expect(serializedUser).toBe("Can you remember that I am a UX designer.");
+    const userContext = requests[0]?.userContext ?? "";
+    expect(userContext).toContain("<user_context");
+    expect(userContext).toContain("Prefer concise answers.");
+    expect(userContext).toContain(
+      'Profile added: memory saved as "I am a UX designer."',
+    );
     await expect
       .poll(() =>
         page.evaluate(() => {

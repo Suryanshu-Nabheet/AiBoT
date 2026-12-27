@@ -280,8 +280,10 @@ test.describe("Thinking mode", () => {
       );
     });
 
-    const chatBodies: { messages?: { role: string; content: unknown }[] }[] =
-      [];
+    const chatBodies: {
+      userContext?: string;
+      messages?: { role: string; content: unknown }[];
+    }[] = [];
     await page.route("**/api/chat", async (route) => {
       if (route.request().method() !== "POST") {
         await route.continue();
@@ -316,12 +318,14 @@ test.describe("Thinking mode", () => {
     const userContent = chatBodies[0]?.messages?.find(
       (message) => message.role === "user",
     )?.content;
-    const serialized =
+    const serializedUser =
       typeof userContent === "string"
         ? userContent
         : JSON.stringify(userContent ?? "");
-    expect(serialized).toContain("CONTEXT FROM OTHER CHATS");
-    expect(serialized).toContain(
+    expect(serializedUser).toBe("Continue the React dashboard we discussed.");
+    const userContext = chatBodies[0]?.userContext ?? "";
+    expect(userContext).toContain("<user_context");
+    expect(userContext).toContain(
       "I am building a React dashboard with TypeScript and Tailwind.",
     );
   });
@@ -415,6 +419,7 @@ test.describe("Thinking mode", () => {
 
     const requests: {
       thinkingStage?: string;
+      userContext?: string;
       messages?: { role: string; content: unknown }[];
     }[] = [];
     const leakedPanel = [
@@ -466,12 +471,13 @@ test.describe("Thinking mode", () => {
     await expect(page.getByText("I am Suryanshu Nabheet.")).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText(/Thinking Panel/)).toHaveCount(0);
-    await page.getByRole("button", { name: /thinking/i }).click();
+    // The copied "Thinking Panel" heading must be stripped from the visible answer.
     await expect(
-      page.getByText(/check the personal details you’ve shared/i),
-    ).toBeVisible();
-    await expect(page.getByText(/state only what they support/i)).toBeVisible();
+      page.getByText(/Thinking Panel/).filter({ visible: true }),
+    ).toHaveCount(0);
+    // Opening the Thinking disclosure reveals the real stage-1 notes faithfully.
+    await page.getByRole("button", { name: /thinking/i }).click();
+    await expect(page.getByText(/who am i/i).last()).toBeVisible();
     expect(requests.map((request) => request.thinkingStage)).toEqual([
       "thinking",
       "final",
@@ -479,10 +485,13 @@ test.describe("Thinking mode", () => {
     const userContent = requests[0]?.messages?.find(
       (message) => message.role === "user",
     )?.content;
-    const serialized =
+    const serializedUser =
       typeof userContent === "string"
         ? userContent
         : JSON.stringify(userContent ?? "");
-    expect(serialized).toContain("My name is Suryanshu Nabheet.");
+    expect(serializedUser).toBe("who am i");
+    expect(requests[0]?.userContext ?? "").toContain(
+      "My name is Suryanshu Nabheet.",
+    );
   });
 });
