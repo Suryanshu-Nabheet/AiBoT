@@ -13,10 +13,12 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useRef,
   ReactNode,
 } from "react";
 import { MODELS, ModelFull } from "@/lib/types";
 import { getModelsForProvider } from "@/lib/provider-models";
+import { probeOllamaTags } from "@/lib/chat/ollama-url";
 import {
   applyDocumentLocale,
   DEFAULT_LOCALE,
@@ -261,14 +263,34 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setOllamaUrlState(url);
   };
 
-  const setOllamaModels = (models: OllamaDiscoveredModel[]) => {
+  const setOllamaModels = useCallback((models: OllamaDiscoveredModel[]) => {
     setOllamaModelsState(models);
     setEnabledModels((prev) => {
       const newIds = models.map((m) => `ollama/${m.name}`);
       const filteredPrev = prev.filter((id) => !id.startsWith("ollama/"));
       return [...filteredPrev, ...newIds];
     });
-  };
+  }, []);
+
+  // Silently refresh local Ollama models once on startup when the user already
+  // has local models cached, so deleted local models trigger automatic fallback.
+  const didAutoProbeOllamaRef = useRef(false);
+  useEffect(() => {
+    if (!hasLoaded || didAutoProbeOllamaRef.current) return;
+    if (ollamaModels.length === 0) return;
+    didAutoProbeOllamaRef.current = true;
+    let cancelled = false;
+    void probeOllamaTags(ollamaUrl).then((result) => {
+      if (cancelled) return;
+      if (result.ok) {
+        setOllamaModels(result.models as OllamaDiscoveredModel[]);
+        setOllamaStatus("connected");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasLoaded, ollamaModels.length, ollamaUrl, setOllamaModels]);
 
   const toggleModel = (modelId: string) => {
     setEnabledModels((prev) =>

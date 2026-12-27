@@ -5,7 +5,12 @@
  * See LICENSE file for details
  */
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
+import { useSettings } from "@/contexts/settings-context";
+import {
+  DEFAULT_MODEL_ID,
+  resolveSelectedModel,
+} from "@/lib/chat/resolve-selected-model";
 
 interface UseModelOptions {
   initialModel?: string;
@@ -15,28 +20,45 @@ interface UseModelOptions {
 }
 
 export function useModel({
-  initialModel = "openrouter/free",
+  initialModel = DEFAULT_MODEL_ID,
   storageKey = "preferredModel",
   legacyStorageKey,
   persistToLocalStorage = true,
 }: UseModelOptions = {}) {
+  const { availableModels, enabledModels, hasLoaded } = useSettings();
   const [modelId, setModelId] = useState<string>(initialModel);
+  const [hasHydrated, setHasHydrated] = useState(false);
 
+  const availableModelIds = useMemo(
+    () => availableModels.map((m) => m.id),
+    [availableModels],
+  );
+
+  // Restore the user's last-selected model before any persistence writes occur.
   useEffect(() => {
-    if (persistToLocalStorage && typeof window !== "undefined") {
+    if (!persistToLocalStorage || typeof window === "undefined") {
+      setHasHydrated(true);
+      return;
+    }
+
+    try {
       const stored =
         localStorage.getItem(storageKey) ??
         (legacyStorageKey ? localStorage.getItem(legacyStorageKey) : null);
       if (stored && stored.trim().length > 0) {
-        setModelId(stored);
+        setModelId(stored.trim());
         if (legacyStorageKey && !localStorage.getItem(storageKey)) {
-          localStorage.setItem(storageKey, stored);
+          localStorage.setItem(storageKey, stored.trim());
           localStorage.removeItem(legacyStorageKey);
         }
       }
+    } catch {
+      // Ignore storage access errors.
     }
+    setHasHydrated(true);
   }, [legacyStorageKey, persistToLocalStorage, storageKey]);
 
+  // Keep multiple pickers bound to the same storage key in sync (same tab & cross-tab).
   useEffect(() => {
     if (!persistToLocalStorage || typeof window === "undefined") return;
 
@@ -52,7 +74,9 @@ export function useModel({
                 .value
             : null;
 
-      if (nextModel) setModelId(nextModel);
+      if (nextModel && nextModel.trim().length > 0) {
+        setModelId(nextModel.trim());
+      }
     };
 
     window.addEventListener("storage", syncModel);
@@ -63,24 +87,64 @@ export function useModel({
     };
   }, [persistToLocalStorage, storageKey]);
 
+  // Once both the stored selection and available catalog have loaded, fall back
+  // gracefully if the saved model was removed, disabled, or uninstalled locally.
   useEffect(() => {
-    if (persistToLocalStorage && typeof window !== "undefined") {
-      localStorage.setItem(storageKey, modelId);
+    if (!persistToLocalStorage || !hasHydrated || !hasLoaded) return;
+    if (availableModelIds.length === 0) return;
+
+    const resolved = resolveSelectedModel({
+      candidate: modelId,
+      fallback: initialModel,
+      availableModelIds,
+      enabledModelIds: enabledModels,
+    });
+
+    if (resolved !== modelId) {
+      setModelId(resolved);
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(storageKey, resolved);
+        } catch {
+          // Ignore storage write errors.
+        }
+        window.dispatchEvent(
+          new CustomEvent("aibot:model-change", {
+            detail: { key: storageKey, value: resolved },
+          }),
+        );
+      }
     }
-  }, [modelId, persistToLocalStorage, storageKey]);
+  }, [
+    availableModelIds,
+    enabledModels,
+    hasHydrated,
+    hasLoaded,
+    initialModel,
+    modelId,
+    persistToLocalStorage,
+    storageKey,
+  ]);
 
   const setModelById = useCallback(
     (id: string) => {
-      setModelId(id);
-      if (typeof window !== "undefined") {
+      const next = id.trim();
+      if (!next) return;
+      setModelId(next);
+      if (persistToLocalStorage && typeof window !== "undefined") {
+        try {
+          localStorage.setItem(storageKey, next);
+        } catch {
+          // Ignore storage write errors.
+        }
         window.dispatchEvent(
           new CustomEvent("aibot:model-change", {
-            detail: { key: storageKey, value: id },
+            detail: { key: storageKey, value: next },
           }),
         );
       }
     },
-    [storageKey],
+    [persistToLocalStorage, storageKey],
   );
 
   return {

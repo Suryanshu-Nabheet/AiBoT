@@ -320,10 +320,8 @@ export function useChatSession({
   }, [conversationPersistId, locale]);
 
   useEffect(() => {
-    if (persistedModelId !== model) {
-      setModel(persistedModelId);
-    }
-  }, [persistedModelId, model]);
+    setModel(persistedModelId);
+  }, [persistedModelId]);
 
   // --- Handlers ---
   const handleModelChange = useCallback(

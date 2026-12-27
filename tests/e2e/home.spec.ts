@@ -119,6 +119,22 @@ test.describe("Home / empty chat", () => {
     await expect(page.getByRole("combobox").first()).toHaveText(/qwen3.5:2b/);
   });
 
+  test("falls back to default model when saved built-in or local model is removed", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("directModel", "ollama/deleted-local-model");
+    });
+    await page.goto("/");
+
+    await expect(page.getByRole("combobox").first()).toHaveText(
+      /OpenRouter Free/,
+    );
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem("directModel")))
+      .toBe("openrouter/free");
+  });
+
   test("keeps the last model reachable at short and narrow viewport sizes", async ({
     page,
   }) => {
