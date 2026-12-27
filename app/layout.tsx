@@ -51,13 +51,13 @@ export default function RootLayout({
           </ViewModeProvider>
         </Providers>
         <Toaster
-          position="top-right"
+          position="bottom-right"
           offset={{
-            top: "calc(3.5rem + env(safe-area-inset-top, 0px))",
+            bottom: "calc(5.25rem + env(safe-area-inset-bottom, 0px))",
             right: "calc(0.75rem + env(safe-area-inset-right, 0px))",
           }}
           mobileOffset={{
-            top: "calc(3.5rem + env(safe-area-inset-top, 0px))",
+            bottom: "calc(5.25rem + env(safe-area-inset-bottom, 0px))",
             right: "calc(0.75rem + env(safe-area-inset-right, 0px))",
           }}
         />

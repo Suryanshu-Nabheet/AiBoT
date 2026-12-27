@@ -48,7 +48,6 @@ import {
   GearSix,
   PushPin,
   PushPinSlash,
-  MagnifyingGlass,
 } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { useMemo, useState } from "react";
@@ -56,13 +55,11 @@ import { toast } from "sonner";
 import { usePathname, useRouter } from "next/navigation";
 import { useViewMode } from "@/contexts/view-mode-context";
 import { useTranslation } from "@/hooks/use-translation";
-import { useModKey } from "@/hooks/use-mod-key";
 import { flushPendingConversationSaves } from "@/lib/chat/conversation-store";
 import { requestNewChat } from "@/lib/chat/new-chat-session";
 
 export const UIStructure = () => {
   const { t } = useTranslation();
-  const { formatShortcut } = useModKey();
   const { openSettings } = useSettingsModal();
   const {
     executions,
@@ -126,7 +123,7 @@ export const UIStructure = () => {
   const { setViewMode } = useViewMode();
 
   const navItemClass =
-    "h-8 w-full justify-start gap-2.5 rounded-lg border border-transparent bg-transparent px-2.5 text-[13px] font-medium tracking-[-0.005em] text-sidebar-foreground/85 shadow-none transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground";
+    "h-9 w-full justify-start gap-2.5 rounded-lg border border-transparent bg-transparent px-2.5 text-sm font-medium tracking-tight text-sidebar-foreground/90 shadow-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground";
 
   const renderChatItem = (execution: Execution) => {
     const isActive =
@@ -137,10 +134,10 @@ export const UIStructure = () => {
       <SidebarMenuItem key={execution.id} className="group/chat relative">
         <SidebarMenuButton
           className={cn(
-            "relative h-8 w-full rounded-lg px-2.5 py-1 pr-8 text-left text-[13px] leading-5 tracking-[-0.005em] transition-colors duration-150",
+            "relative h-9 w-full rounded-lg px-2.5 py-1 pr-9 text-left text-sm transition-colors duration-150",
             isActive
               ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-              : "font-normal text-sidebar-foreground/75 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground",
+              : "font-normal text-sidebar-foreground/75 hover:bg-sidebar-accent/55 hover:text-sidebar-foreground",
           )}
           onClick={() => {
             if (execution.id === currentConversationId) return;
@@ -171,7 +168,7 @@ export const UIStructure = () => {
                 size="icon"
                 aria-label={t("nav.chatOptions")}
                 className={cn(
-                  "absolute right-1 top-1/2 z-10 size-6 -translate-y-1/2 rounded-md bg-transparent text-sidebar-foreground/60 shadow-none transition-opacity hover:bg-sidebar-accent hover:text-sidebar-foreground group-hover/chat:opacity-100 group-focus-within/chat:opacity-100 focus-visible:opacity-100",
+                  "absolute right-1 top-1/2 z-10 size-7 -translate-y-1/2 rounded-md bg-transparent text-sidebar-foreground/60 shadow-none transition-opacity hover:bg-sidebar-accent hover:text-sidebar-foreground group-hover/chat:opacity-100 group-focus-within/chat:opacity-100 focus-visible:opacity-100",
                   openChatMenuId === execution.id
                     ? "opacity-100"
                     : "opacity-100 md:opacity-0",
@@ -219,101 +216,73 @@ export const UIStructure = () => {
   };
 
   return (
-    <Sidebar className="border-r border-sidebar-border/40 bg-sidebar">
-      <SidebarHeader className="shrink-0 gap-1.5 px-2 pb-2 pt-2.5">
-        <div className="flex h-8 w-full items-center justify-between px-2">
-          <button
-            type="button"
-            aria-label="AiBoT home"
-            className="cursor-pointer transition-opacity hover:opacity-80"
-            onClick={() => {
-              requestNewChat();
-              if (pathname !== "/") {
-                router.push("/");
-              }
-            }}
-          >
-            <h1 className="text-[17px] font-semibold leading-none tracking-tight text-foreground">
-              Ai<span className="text-primary">BoT</span>
-            </h1>
-          </button>
-
-          <IconTooltip
-            label={`${t("header.searchCommands")} (${formatShortcut("K")})`}
-            side="bottom"
-            align="end"
-          >
-            <Button
+    <Sidebar className="border-r border-sidebar-border/50 bg-sidebar">
+      <SidebarHeader className="shrink-0 border-b border-sidebar-border/40 px-3 pb-2.5 pt-3">
+        <div className="flex w-full flex-col items-center gap-2.5">
+          <div className="flex w-full items-center justify-center py-0.5">
+            <button
               type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t("header.searchCommands")}
-              className="size-7 rounded-md text-sidebar-foreground/65 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
-              onClick={() =>
-                window.dispatchEvent(new Event("open-command-palette"))
-              }
+              aria-label="AiBoT home"
+              className="cursor-pointer transition-opacity hover:opacity-85"
+              onClick={() => {
+                requestNewChat();
+                if (pathname !== "/") {
+                  router.push("/");
+                }
+              }}
             >
-              <MagnifyingGlass className="size-4" weight="regular" />
+              <h1 className="text-[2rem] font-bold leading-none tracking-tight text-foreground">
+                Ai<span className="text-primary">BoT</span>
+              </h1>
+            </button>
+          </div>
+
+          <div className="flex w-full flex-col gap-0.5">
+            <Button
+              variant="ghost"
+              onClick={(e) => {
+                e.preventDefault();
+                requestNewChat();
+                if (pathname !== "/") {
+                  router.push("/");
+                }
+              }}
+              onMouseEnter={() => router.prefetch("/")}
+              className={navItemClass}
+            >
+              <span className="flex size-5 shrink-0 items-center justify-center">
+                <NotePencil className="size-[18px]" weight="regular" />
+              </span>
+              {t("nav.newChat")}
             </Button>
-          </IconTooltip>
-        </div>
 
-        <div className="flex w-full flex-col gap-0.5">
-          <Button
-            variant="ghost"
-            onClick={(e) => {
-              e.preventDefault();
-              requestNewChat();
-              if (pathname !== "/") {
-                router.push("/");
-              }
-            }}
-            onMouseEnter={() => router.prefetch("/")}
-            className={navItemClass}
-          >
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              <NotePencil className="size-4" weight="regular" />
-            </span>
-            {t("nav.newChat")}
-          </Button>
-
-          <Button
-            variant="ghost"
-            className={cn(
-              navItemClass,
-              pathname?.startsWith("/voice") &&
-                "bg-sidebar-accent text-sidebar-accent-foreground",
-            )}
-            onClick={() => router.push("/voice")}
-          >
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              <Waveform className="size-4" weight="regular" />
-            </span>
-            {t("nav.voice")}
-          </Button>
-
-          <Button
-            variant="ghost"
-            className={navItemClass}
-            onClick={() => openSettings()}
-          >
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              <GearSix className="size-4" weight="regular" />
-            </span>
-            {t("header.settings")}
-          </Button>
+            <Button
+              variant="ghost"
+              className={cn(
+                navItemClass,
+                pathname?.startsWith("/voice") &&
+                  "bg-sidebar-accent text-sidebar-accent-foreground",
+              )}
+              onClick={() => router.push("/voice")}
+            >
+              <span className="flex size-5 shrink-0 items-center justify-center">
+                <Waveform className="size-[18px]" weight="regular" />
+              </span>
+              {t("nav.voice")}
+            </Button>
+          </div>
         </div>
       </SidebarHeader>
 
       <SidebarContent className="min-h-0 w-full flex-1 overflow-y-auto overscroll-contain">
         {loading ? (
           <SidebarGroup className="p-0">
-            <SidebarGroupContent className="px-2 py-1.5">
-              <SidebarMenu className="w-full gap-0.5 p-0">
+            <SidebarGroupContent className="px-2.5 py-2">
+              <SidebarMenu className="w-full gap-1 p-0">
                 {Array.from({ length: 5 }).map((_, i) => (
                   <SidebarMenuItem key={i}>
                     <div
-                      className="h-8 w-full animate-pulse rounded-lg bg-muted/70"
+                      className="h-9 w-full animate-pulse rounded-lg bg-muted/70"
                       aria-hidden
                     />
                   </SidebarMenuItem>
@@ -325,8 +294,8 @@ export const UIStructure = () => {
           <>
             {pinnedExecutions.length > 0 && (
               <SidebarGroup className="p-0">
-                <SidebarGroupContent className="px-2 pb-1 pt-2">
-                  <SidebarGroupLabel className="h-6 px-2.5 text-[11px] font-medium tracking-wide text-sidebar-foreground/45">
+                <SidebarGroupContent className="px-2.5 pb-1 pt-2">
+                  <SidebarGroupLabel className="h-7 px-2.5 text-xs font-medium text-sidebar-foreground/55">
                     {t("nav.pinnedChats")}
                   </SidebarGroupLabel>
                   <SidebarMenu className="w-full gap-0.5 p-0">
@@ -337,8 +306,8 @@ export const UIStructure = () => {
             )}
 
             <SidebarGroup className="p-0">
-              <SidebarGroupContent className="px-2 pb-2 pt-2">
-                <SidebarGroupLabel className="h-6 px-2.5 text-[11px] font-medium tracking-wide text-sidebar-foreground/45">
+              <SidebarGroupContent className="px-2.5 pb-2 pt-2">
+                <SidebarGroupLabel className="h-7 px-2.5 text-xs font-medium text-sidebar-foreground/55">
                   {t("nav.recentChats")}
                 </SidebarGroupLabel>
                 {recentExecutions.length > 0 ? (
@@ -346,7 +315,7 @@ export const UIStructure = () => {
                     {recentExecutions.map(renderChatItem)}
                   </SidebarMenu>
                 ) : pinnedExecutions.length === 0 ? (
-                  <p className="px-2.5 py-2 text-[12px] text-sidebar-foreground/40">
+                  <p className="px-2.5 py-2 text-xs text-sidebar-foreground/45">
                     {t("nav.emptyChats")}
                   </p>
                 ) : null}
@@ -356,9 +325,20 @@ export const UIStructure = () => {
         )}
       </SidebarContent>
 
-      <SidebarFooter className="border-t border-sidebar-border/40 px-3 py-2.5">
-        <div className="w-full text-center">
-          <p className="text-[11px] font-normal text-sidebar-foreground/45">
+      <SidebarFooter className="shrink-0 gap-2 border-t border-sidebar-border/40 px-2.5 pb-3 pt-2">
+        <Button
+          variant="ghost"
+          className={navItemClass}
+          onClick={() => openSettings()}
+        >
+          <span className="flex size-5 shrink-0 items-center justify-center">
+            <GearSix className="size-[18px]" weight="regular" />
+          </span>
+          {t("header.settings")}
+        </Button>
+
+        <div className="w-full border-t border-sidebar-border/30 pt-2 text-center">
+          <p className="text-[11px] font-medium text-sidebar-foreground/45">
             {t("nav.madeBy").includes("Suryanshu Nabheet") ? (
               <>
                 {t("nav.madeBy").split("Suryanshu Nabheet")[0]}
@@ -366,7 +346,7 @@ export const UIStructure = () => {
                   href="https://github.com/Suryanshu-Nabheet"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-medium text-sidebar-foreground/65 transition-colors hover:text-sidebar-foreground hover:underline"
+                  className="font-semibold text-sidebar-foreground/65 transition-colors hover:text-sidebar-foreground hover:underline"
                 >
                   Suryanshu Nabheet
                 </a>
