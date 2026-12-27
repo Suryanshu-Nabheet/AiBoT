@@ -20,6 +20,7 @@ import { ChatThread } from "./chat-thread";
 import { ChatThreadViewport } from "./chat-thread-viewport";
 import { useGlobalKeyPress } from "@/hooks/useGlobalKeyPress";
 import { useTranslation } from "@/hooks/use-translation";
+import { useSettings } from "@/contexts/settings-context";
 import { useThinkingMode } from "@/hooks/use-thinking-mode";
 import { useWebSearchMode } from "@/hooks/use-web-search-mode";
 import { PageShell } from "@/components/layout/page-shell";
@@ -41,6 +42,7 @@ export default function ChatInterface({
   className,
 }: ChatInterfaceProps = {}) {
   const { t, locale } = useTranslation();
+  const { apiKeys } = useSettings();
   const { thinkingEnabled: isThinking, setThinkingEnabled: setIsThinking } =
     useThinkingMode("aibot_thinking_enabled");
   const { webSearchEnabled: webSearchOn, setWebSearchEnabled: setWebSearchOn } =
@@ -92,6 +94,7 @@ export default function ChatInterface({
     setQuery,
     t,
     locale,
+    { openaiKey: apiKeys.openai },
   );
   const handleCopy = useChatComposerClipboard();
 

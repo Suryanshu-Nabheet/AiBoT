@@ -8,7 +8,6 @@
 "use client";
 
 import { Microphone, Pause, SpeakerHigh } from "@phosphor-icons/react";
-import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { IconTooltip } from "@/components/ui/icon-tooltip";
 
@@ -18,7 +17,18 @@ interface AIVoiceInputProps {
   isListening: boolean;
   isProcessing: boolean;
   isSpeaking: boolean;
+  /** Normalized microphone amplitude from Web Audio AnalyserNode (0..1). */
+  audioLevel?: number;
+  /** Live recognized speech preview while listening. */
+  liveTranscript?: string;
+  /** Optional subtitle describing active engine (e.g. "Whisper" / "Live speech"). */
+  engineLabel?: string;
 }
+
+const BAR_WEIGHTS = [
+  0.32, 0.5, 0.68, 0.85, 0.96, 0.78, 1.0, 0.88, 0.94, 0.72, 0.92, 0.76, 0.6,
+  0.48, 0.38, 0.28,
+];
 
 export function AIVoiceInput({
   onStart,
@@ -26,15 +36,11 @@ export function AIVoiceInput({
   isListening,
   isProcessing,
   isSpeaking,
+  audioLevel = 0,
+  liveTranscript = "",
+  engineLabel,
 }: AIVoiceInputProps) {
-  const [isClient, setIsClient] = useState(false);
-
-  // Active if either listening or speaking
   const isActive = isListening || isSpeaking;
-
-  useEffect(() => {
-    setIsClient(true);
-  }, []);
 
   const handleClick = () => {
     if (isActive) {
@@ -44,18 +50,11 @@ export function AIVoiceInput({
     }
   };
 
-  // Determine status text & color theme
-  // Unified Blue Theme as per user request ("past style")
-  const isModeSpeaking = isSpeaking;
   const statusText = isSpeaking
     ? "Speaking..."
     : isListening
       ? "Listening..."
       : "Click to speak";
-
-  // Always Blue
-  const pulseColor = "bg-blue-600";
-  const darkPulseColor = "dark:bg-blue-400";
 
   return (
     <div className="flex w-full max-w-full flex-col items-center justify-center px-2 py-2 sm:py-4">
@@ -63,10 +62,10 @@ export function AIVoiceInput({
         <IconTooltip label={statusText}>
           <button
             className={cn(
-              "group flex size-20 sm:size-24 items-center justify-center rounded-2xl transition-all z-50 shadow-sm",
+              "group z-50 flex size-20 items-center justify-center rounded-2xl transition-all sm:size-24",
               isActive
-                ? "bg-transparent cursor-default shadow-none"
-                : "bg-white hover:bg-slate-50 border border-slate-200 cursor-pointer shadow-md",
+                ? "cursor-pointer bg-transparent shadow-none"
+                : "cursor-pointer border border-border bg-card shadow-md hover:bg-muted/60",
             )}
             type="button"
             onClick={handleClick}
@@ -75,13 +74,8 @@ export function AIVoiceInput({
           >
             {isActive ? (
               <div className="relative flex items-center justify-center">
-                {/* Stop Icon for active state - Blue Background */}
-                <div
-                  className={cn(
-                    "w-14 h-14 rounded-full flex items-center justify-center transition-colors bg-blue-100 text-blue-600",
-                  )}
-                >
-                  {isModeSpeaking ? (
+                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/15 text-primary transition-colors hover:bg-primary/20">
+                  {isSpeaking ? (
                     <SpeakerHigh
                       className="size-8 animate-pulse"
                       weight="fill"
@@ -93,41 +87,52 @@ export function AIVoiceInput({
               </div>
             ) : (
               <Microphone
-                className="w-10 h-10 text-slate-800 transition-colors"
+                className="h-10 w-10 text-foreground transition-colors"
                 weight="fill"
               />
             )}
           </button>
         </IconTooltip>
 
-        {/* Bars Visualizer */}
-        <div className="h-12 w-64 flex items-center justify-center gap-1.5">
-          {[...Array(16)].map((_, i) => (
-            <div
-              key={i}
-              className={cn(
-                "w-1.5 rounded-full transition-all duration-300",
-                isActive
-                  ? `${pulseColor} ${darkPulseColor} animate-pulse`
-                  : "bg-slate-200 h-1.5",
-              )}
-              style={
-                isActive && isClient
-                  ? {
-                      height: `${30 + Math.random() * 70}%`, // Dynamic height
-                      animationDelay: `${i * 0.05}s`,
-                      // Keep slightly faster animation for speaking to differentiate state subtly
-                      animationDuration: isModeSpeaking ? "0.5s" : "0.8s",
-                    }
-                  : { height: "6px" }
-              }
-            />
-          ))}
+        {/* Audio-reactive equalizer bars */}
+        <div
+          className="flex h-12 w-64 items-center justify-center gap-1.5"
+          aria-hidden="true"
+        >
+          {BAR_WEIGHTS.map((weight, i) => {
+            const level = isSpeaking
+              ? 0.45 + weight * 0.45
+              : Math.max(0.14, Math.min(1, audioLevel * 1.6 * weight + 0.12));
+            const heightPct = isActive ? Math.round(level * 100) : 12;
+
+            return (
+              <div
+                key={i}
+                className={cn(
+                  "w-1.5 rounded-full transition-[height,background-color] duration-100",
+                  isActive ? "bg-primary" : "bg-muted-foreground/25",
+                )}
+                style={{ height: `${heightPct}%` }}
+              />
+            );
+          })}
         </div>
 
-        <p className="h-6 text-sm font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-widest mt-2">
-          {statusText}
-        </p>
+        <div className="flex flex-col items-center gap-1.5 text-center">
+          <p className="text-sm font-semibold uppercase tracking-widest text-muted-foreground">
+            {statusText}
+          </p>
+          {engineLabel && !isActive && (
+            <span className="text-[11px] font-medium text-muted-foreground/70">
+              {engineLabel}
+            </span>
+          )}
+          {liveTranscript && isListening && (
+            <p className="mt-2 max-w-md text-balance text-sm leading-relaxed text-foreground/90">
+              {liveTranscript}
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );
