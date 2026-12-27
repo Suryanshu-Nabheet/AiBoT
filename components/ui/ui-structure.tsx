@@ -325,7 +325,7 @@ export const UIStructure = () => {
         )}
       </SidebarContent>
 
-      <SidebarFooter className="shrink-0 gap-2 border-t border-sidebar-border/40 px-2.5 pb-3 pt-2">
+      <SidebarFooter className="shrink-0 border-t border-sidebar-border/40 p-2.5">
         <Button
           variant="ghost"
           className={navItemClass}
@@ -336,27 +336,6 @@ export const UIStructure = () => {
           </span>
           {t("header.settings")}
         </Button>
-
-        <div className="w-full border-t border-sidebar-border/30 pt-2 text-center">
-          <p className="text-[11px] font-medium text-sidebar-foreground/45">
-            {t("nav.madeBy").includes("Suryanshu Nabheet") ? (
-              <>
-                {t("nav.madeBy").split("Suryanshu Nabheet")[0]}
-                <a
-                  href="https://github.com/Suryanshu-Nabheet"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold text-sidebar-foreground/65 transition-colors hover:text-sidebar-foreground hover:underline"
-                >
-                  Suryanshu Nabheet
-                </a>
-                {t("nav.madeBy").split("Suryanshu Nabheet")[1] || ""}
-              </>
-            ) : (
-              t("nav.madeBy")
-            )}
-          </p>
-        </div>
       </SidebarFooter>
 
       <Dialog
