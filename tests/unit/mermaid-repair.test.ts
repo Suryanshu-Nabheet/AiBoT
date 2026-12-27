@@ -56,4 +56,41 @@ describe("buildMermaidRepairCandidates", () => {
       candidates.some((candidate) => candidate.includes("subgraph ASI_Path")),
     ).toBe(true);
   });
+
+  it("strips emojis and preserves indentation on mindmap diagrams", () => {
+    const source = `mindmap
+  root((AI Mastery))
+    Foundations
+      Google AI Essentials
+    Practice
+      Build Mini Apps`;
+
+    const candidates = buildMermaidRepairCandidates(source);
+    expect(candidates.some((c) => c.includes("    Foundations"))).toBe(true);
+    expect(
+      candidates.some((c) => c.includes("      Google AI Essentials")),
+    ).toBe(true);
+
+    const withEmojis = `mindmap\n  root((🚀 AI Mastery))\n    ✅ Foundations\n      💻 Practice`;
+    const cleaned = buildMermaidRepairCandidates(withEmojis).at(-1)!;
+    expect(cleaned).not.toMatch(/🚀|✅|💻/);
+    expect(cleaned).toContain("    Foundations");
+    expect(cleaned).toContain("      Practice");
+  });
+
+  it("strips emojis, quotes special labels, and fixes unicode arrows in flowcharts", () => {
+    const source = `flowchart TD
+    A[✅ Stage 1: Basics (Core) & Math] → B[💻 Stage 2: Practice → Intermediate]
+    Subgraph Stage 3: Projects (Final)
+      B --> C[🏆 Portfolio]`;
+
+    const candidates = buildMermaidRepairCandidates(source);
+    const repaired = candidates.at(-1)!;
+    expect(repaired).not.toMatch(/✅|💻|🏆/);
+    expect(repaired).toContain('A["Stage 1: Basics (Core) & Math"]');
+    expect(repaired).toContain("-->");
+    expect(repaired).toContain('B["Stage 2: Practice → Intermediate"]');
+    expect(repaired).toContain('["Stage 3: Projects (Final)"]');
+    expect(repaired).toMatch(/\nend$/);
+  });
 });

@@ -90,7 +90,9 @@ export function buildChatSystemPrompt(options: {
     if (stage === "thinking") {
       parts.push(THINKING_NOTES_ROLE);
     } else {
-      const guidelines: string[] = ["You are a helpful AI assistant."];
+      const guidelines: string[] = [
+        "You are a helpful AI assistant. Write in a clear, direct, professional tone without emojis.",
+      ];
       if (MATH_PROMPT_PATTERN.test(query)) {
         guidelines.push("Write math using LaTeX ($...$ or $$...$$).");
       }

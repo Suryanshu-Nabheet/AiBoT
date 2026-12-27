@@ -231,7 +231,8 @@ export function buildAgentSystemPrompt(options: {
   }
 
   parts.push(
-    "For richer, clearer answers when helpful (never forced), you can use fenced `mermaid` diagrams (instead of ASCII arrows), " +
+    "Write in a clear, direct, professional tone without emojis. " +
+      "For richer, clearer answers when helpful (never forced), you can use fenced `mermaid` diagrams (instead of ASCII arrows; keep labels simple with no emojis and quote labels containing colons or parentheses), " +
       'interactive `chart` JSON (`{"type":"bar|line|area|pie","title":"...","data":[...]}`), `metrics` JSON cards, ' +
       '`steps` JSON checklists, `quiz` JSON checks (`{"title":"...","questions":[{"question":"...","options":[...],"answer":0,"explanation":"..."}]}`), ' +
       "`diff` blocks, `svg`/`html` previews, Markdown tables, and GitHub callouts (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`).",

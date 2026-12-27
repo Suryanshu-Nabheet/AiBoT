@@ -76,6 +76,165 @@ function addFlowchartClass(svgMarkup: string) {
   });
 }
 
+function getMermaidInitConfig(theme: "dark" | "default") {
+  const isDark = theme === "dark";
+  return {
+    securityLevel: "strict" as const,
+    suppressErrorRendering: true,
+    startOnLoad: false,
+    theme: "base" as const,
+    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+    htmlLabels: false,
+    flowchart: {
+      useMaxWidth: true,
+      htmlLabels: false,
+      padding: 18,
+      nodeSpacing: 46,
+      rankSpacing: 52,
+      curve: "basis" as const,
+    },
+    mindmap: {
+      useMaxWidth: true,
+      padding: 20,
+    },
+    themeVariables: isDark
+      ? {
+          background: "#09090b",
+          primaryColor: "#18181b",
+          primaryTextColor: "#f4f4f5",
+          primaryBorderColor: "#3f3f46",
+          secondaryColor: "#27272a",
+          secondaryTextColor: "#e4e4e7",
+          secondaryBorderColor: "#52525b",
+          tertiaryColor: "#1f2937",
+          tertiaryTextColor: "#f3f4f6",
+          lineColor: "#71717a",
+          edgeLabelBackground: "#18181b",
+          clusterBkg: "#111114",
+          clusterBorder: "#3f3f46",
+          titleColor: "#f4f4f5",
+          nodeBorder: "#3f3f46",
+          fontSize: "14px",
+          // Clean muted mindmap branch palette with readable contrast
+          cScale0: "#1e293b",
+          cScaleLabel0: "#f8fafc",
+          cScale1: "#1f2937",
+          cScaleLabel1: "#f3f4f6",
+          cScale2: "#172554",
+          cScaleLabel2: "#dbeafe",
+          cScale3: "#064e3b",
+          cScaleLabel3: "#d1fae5",
+          cScale4: "#3b0764",
+          cScaleLabel4: "#f3e8ff",
+          cScale5: "#451a03",
+          cScaleLabel5: "#fef3c7",
+        }
+      : {
+          background: "#ffffff",
+          primaryColor: "#f8fafc",
+          primaryTextColor: "#0f172a",
+          primaryBorderColor: "#cbd5e1",
+          secondaryColor: "#f1f5f9",
+          secondaryTextColor: "#0f172a",
+          secondaryBorderColor: "#94a3b8",
+          tertiaryColor: "#eef2ff",
+          tertiaryTextColor: "#1e293b",
+          lineColor: "#64748b",
+          edgeLabelBackground: "#ffffff",
+          clusterBkg: "#f8fafc",
+          clusterBorder: "#cbd5e1",
+          titleColor: "#0f172a",
+          nodeBorder: "#cbd5e1",
+          fontSize: "14px",
+          // Clean muted mindmap branch palette with strong contrast
+          cScale0: "#0f172a",
+          cScaleLabel0: "#ffffff",
+          cScale1: "#e2e8f0",
+          cScaleLabel1: "#0f172a",
+          cScale2: "#dbeafe",
+          cScaleLabel2: "#1e3a8a",
+          cScale3: "#dcfce7",
+          cScaleLabel3: "#14532d",
+          cScale4: "#f3e8ff",
+          cScaleLabel4: "#581c87",
+          cScale5: "#fef3c7",
+          cScaleLabel5: "#78350f",
+        },
+  };
+}
+
+/** Center mindmap circle labels, polish root contrast, and pad viewBox so text never clips. */
+function preventSvgTextClipping(
+  root: HTMLElement | null,
+  theme: "dark" | "default",
+) {
+  const svg = root?.querySelector<SVGSVGElement>("svg");
+  if (!svg) return;
+
+  // Ensure text inside mindmap circle nodes is truly centered and fits inside the circle.
+  svg.querySelectorAll<SVGGElement>("g.mindmap-node").forEach((group) => {
+    const circle = group.querySelector<SVGCircleElement>("circle");
+    const text = group.querySelector<SVGTextElement>("text");
+    if (!circle) return;
+
+    if (group.classList.contains("section-root")) {
+      if (theme === "dark") {
+        circle.style.fill = "#1e293b";
+        circle.style.stroke = "#475569";
+        circle.style.strokeWidth = "1.5px";
+      } else {
+        circle.style.stroke = "#64748b";
+        circle.style.strokeWidth = "1px";
+      }
+    }
+
+    if (!text) return;
+    try {
+      // Mermaid 11 htmlLabels:false renders text-anchor:start at x=0, shifting text rightward out of the circle.
+      text.setAttribute("text-anchor", "middle");
+      text.style.textAnchor = "middle";
+      text.querySelectorAll("tspan.text-outer-tspan").forEach((tspan) => {
+        tspan.setAttribute("x", "0");
+      });
+      if (theme === "dark") {
+        text.style.fill = "#f8fafc";
+      } else if (group.classList.contains("section-root")) {
+        text.style.fill = "#0f172a";
+      }
+
+      const box = text.getBBox();
+      const labelGroup = text.closest<SVGGElement>("g.label");
+      if (labelGroup) {
+        const offsetY = -(box.y + box.height / 2);
+        labelGroup.setAttribute("transform", `translate(0, ${offsetY})`);
+      }
+
+      const needed = Math.ceil(Math.hypot(box.width, box.height) / 2) + 18;
+      const current = Number(circle.getAttribute("r") || 0);
+      if (needed > current) {
+        circle.setAttribute("r", String(needed));
+      }
+    } catch {
+      // ignore unmeasurable SVG elements
+    }
+  });
+
+  // Add subtle breathing room around viewBox so top/bottom strokes never clip
+  const rawViewBox = svg.getAttribute("viewBox");
+  if (rawViewBox && !svg.dataset.padded) {
+    const parts = rawViewBox.split(/[\s,]+/).map(Number);
+    if (parts.length === 4 && parts.every(Number.isFinite)) {
+      const [x, y, w, h] = parts;
+      const pad = 16;
+      svg.setAttribute(
+        "viewBox",
+        `${x - pad} ${y - pad} ${w + pad * 2} ${h + pad * 2}`,
+      );
+      svg.dataset.padded = "1";
+    }
+  }
+}
+
 function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
   const { t } = useTranslation();
   const [fullscreen, setFullscreen] = useState(false);
@@ -112,14 +271,7 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
     void (async () => {
       try {
         const mermaid = (await import("mermaid")).default;
-        mermaid.initialize({
-          securityLevel: "strict",
-          suppressErrorRendering: true,
-          startOnLoad: false,
-          theme,
-          htmlLabels: false,
-          flowchart: { useMaxWidth: true, htmlLabels: false },
-        });
+        mermaid.initialize(getMermaidInitConfig(theme));
 
         for (const candidate of buildMermaidRepairCandidates(source)) {
           try {
@@ -169,10 +321,19 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
   }, []);
 
   useEffect(() => {
-    if (!fullscreen) return;
+    if (!renderedSvg || isGenerating || isValidating) return;
+    const id = window.requestAnimationFrame(() => {
+      preventSvgTextClipping(diagramRef.current, theme);
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [renderedSvg, isGenerating, isValidating, theme]);
 
-    const applyReadableDiagramSize = () => {
+  useEffect(() => {
+    if (!fullscreen || !renderedSvg) return;
+
+    const frame = window.requestAnimationFrame(() => {
       const root = fullscreenDiagramRef.current;
+      preventSvgTextClipping(root, theme);
       const svg = root?.querySelector<SVGSVGElement>("svg");
       const viewBox = svg
         ?.getAttribute("viewBox")
@@ -198,19 +359,12 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
         }
       }
 
-      // Mermaid defaults to width="100%". That makes very wide charts fit,
-      // but renders every label too small to read. In fullscreen, preserve
-      // Mermaid's source dimensions and let the viewer scroll/zoom instead.
       svg.style.setProperty("width", `${width * zoom}px`, "important");
       svg.style.setProperty("height", `${height * zoom}px`, "important");
-    };
+    });
 
-    const observer = new MutationObserver(applyReadableDiagramSize);
-    // The dialog portal and Mermaid SVG mount after this effect can run.
-    observer.observe(document.body, { childList: true, subtree: true });
-    applyReadableDiagramSize();
-    return () => observer.disconnect();
-  }, [fullscreen, source, zoom]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [fullscreen, renderedSvg, zoom, theme]);
 
   const copyDiagram = useCallback(async () => {
     try {
@@ -250,14 +404,7 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
 
     try {
       const mermaid = (await import("mermaid")).default;
-      mermaid.initialize({
-        securityLevel: "strict",
-        suppressErrorRendering: true,
-        startOnLoad: false,
-        theme,
-        htmlLabels: false,
-        flowchart: { useMaxWidth: true, htmlLabels: false },
-      });
+      mermaid.initialize(getMermaidInitConfig(theme));
       const rendered = await mermaid.render(
         `aibot-diagram-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         displaySource,
@@ -343,7 +490,7 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
     return (
       <div
         ref={ref}
-        className={`mermaid-fit w-full min-w-0 ${expanded ? "mermaid-fit-fullscreen" : ""}`}
+        className={`mermaid-fit w-full min-w-0 ${expanded ? "mermaid-fit-fullscreen m-auto" : ""}`}
       >
         {renderedSvg && (
           <div dangerouslySetInnerHTML={{ __html: renderedSvg }} />
@@ -424,6 +571,7 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
         className="size-9 rounded-lg"
         aria-label="Download diagram as PNG"
         title="Download PNG"
+        disabled={!canOpenFullscreen}
         onClick={downloadPng}
       >
         <Download className="size-4" />
@@ -452,7 +600,9 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
           className="size-9 rounded-lg"
           aria-label="View diagram fullscreen"
           title="View fullscreen"
+          disabled={!canOpenFullscreen}
           onClick={() => {
+            if (!canOpenFullscreen) return;
             hasAutoFitRef.current = false;
             setZoom(1);
             setFullscreen(true);
@@ -464,16 +614,22 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
     </div>
   );
 
+  const canOpenFullscreen = !isGenerating && !isValidating && !validationFailed;
+
   return (
     <div className="my-4 min-w-0 max-w-full overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs">
       {toolbar()}
       <div
-        className="flex min-h-24 w-full cursor-zoom-in items-center justify-center overflow-auto p-4 sm:p-6"
-        tabIndex={0}
+        className={cn(
+          "flex min-h-24 w-full items-center justify-center overflow-auto p-4 sm:p-6",
+          canOpenFullscreen ? "cursor-zoom-in" : "cursor-default",
+        )}
+        tabIndex={canOpenFullscreen ? 0 : -1}
         role="button"
+        aria-disabled={!canOpenFullscreen}
         aria-label="Open diagram fullscreen"
         onClick={() => {
-          if (isGenerating || isValidating || validationFailed) return;
+          if (!canOpenFullscreen) return;
           hasAutoFitRef.current = false;
           setZoom(1);
           setFullscreen(true);
@@ -481,7 +637,7 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            if (isGenerating || isValidating || validationFailed) return;
+            if (!canOpenFullscreen) return;
             hasAutoFitRef.current = false;
             setZoom(1);
             setFullscreen(true);
@@ -503,12 +659,7 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
           {toolbar(true)}
           <div
             ref={fullscreenViewportRef}
-            className={cn(
-              "flex min-h-0 flex-1 overflow-auto p-3 sm:p-8",
-              zoom < 0.95
-                ? "items-center justify-center"
-                : "items-start justify-start",
-            )}
+            className="flex min-h-0 flex-1 overflow-auto p-3 sm:p-8"
             tabIndex={0}
             aria-label="Scrollable diagram canvas"
           >
