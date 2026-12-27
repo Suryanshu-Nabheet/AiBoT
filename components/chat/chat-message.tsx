@@ -160,9 +160,11 @@ export const ChatMessage = memo(
     );
     const [isThinkingExpanded, setIsThinkingExpanded] = useState(true);
     const userToggledThinkingRef = useRef(false);
+    const didAutoCollapseThinkingRef = useRef(false);
 
     useEffect(() => {
       userToggledThinkingRef.current = false;
+      didAutoCollapseThinkingRef.current = false;
       setIsThinkingExpanded(true);
     }, [message.id]);
 
@@ -221,6 +223,19 @@ export const ChatMessage = memo(
       (segment) => segment.kind === "document",
     );
     const hasDocumentSegments = documentSegments.length > 0;
+
+    useEffect(() => {
+      if (
+        userToggledThinkingRef.current ||
+        didAutoCollapseThinkingRef.current
+      ) {
+        return;
+      }
+      if (thinkingContent.trim() && mainResponse?.trim() && !isStreaming) {
+        didAutoCollapseThinkingRef.current = true;
+        setIsThinkingExpanded(false);
+      }
+    }, [thinkingContent, mainResponse, isStreaming]);
 
     const handleThinkingToggle = useCallback(() => {
       userToggledThinkingRef.current = true;

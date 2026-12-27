@@ -48,12 +48,24 @@ export const AIBOT_CHAT_BEHAVIOR = `## Chat
 /** @deprecated Use AIBOT_CHAT_BEHAVIOR + buildChatSystemPrompt */
 export const AIBOT_SYSTEM_PROMPT = AIBOT_CHAT_BEHAVIOR;
 
+const IDENTITY_PROMPT_PATTERN =
+  /\b(?:who are you|what are you|who (?:built|made|created|founded|owns|developed|architected)|suryanshu|nabheet|aibot|which model|what model|your creator|your developer|your founder|your name|what is your name)\b/i;
+
+const MATH_PROMPT_PATTERN =
+  /(?:[=^∑∫√πΔ]|\\(?:frac|sqrt|sum|int)|\b(?:equation|formula|theorem|calculus|algebra|matrix|derivative|integral|solve for|trigonometr|geometry|probability|statistic|polynomial|quadratic|triangle|pythagorean|logarithm)\b)/i;
+
+const DIAGRAM_PROMPT_PATTERN =
+  /\b(?:diagram|flowchart|architecture|workflow|pipeline|lifecycle|protocol|sequence|data flow|how .* works|system design|webrtc|oauth|tcp|http|handshake|dns|state machine|tree|graph|roadmap)\b/i;
+
 export function buildChatSystemPrompt(options: {
   modelId: string;
   modelName?: string;
   locale?: Locale;
   thinkingStage?: ThinkingStage;
   documentWork?: boolean;
+  /** When supplied, only relevant prompt sections are attached for this turn. */
+  userQuery?: string;
+  hasSearchContext?: boolean;
 }): string {
   const model: ModelRef = {
     id: options.modelId,
@@ -61,6 +73,57 @@ export function buildChatSystemPrompt(options: {
   };
 
   const stage = options.thinkingStage;
+
+  // Dynamic minimal prompt when userQuery is provided — prevents small models
+  // from echoing irrelevant identity, math, search, or language rules inside Thinking.
+  if (typeof options.userQuery === "string") {
+    const query = options.userQuery.trim();
+    const parts: string[] = [];
+
+    if (IDENTITY_PROMPT_PATTERN.test(query)) {
+      parts.push(
+        AIBOT_PLATFORM_CONTEXT,
+        `## Active model\nThis turn runs on **${model.name}**.`,
+      );
+    }
+
+    if (stage === "thinking") {
+      parts.push(THINKING_NOTES_ROLE);
+    } else {
+      const guidelines: string[] = [
+        "You are a helpful, clear, and accurate AI assistant. Format responses with clean Markdown (tight bold delimiters, blank lines before headings/lists, tables for comparisons).",
+      ];
+      if (MATH_PROMPT_PATTERN.test(query)) {
+        guidelines.push(
+          "Format mathematical formulas with LaTeX ($...$ inline, $$...$$ on its own line for display math).",
+        );
+      }
+      if (DIAGRAM_PROMPT_PATTERN.test(query)) {
+        guidelines.push(
+          "When a visual clarifies a flow, protocol, or architecture, include a valid fenced `mermaid` diagram (one statement per line, simple labels, no HTML).",
+        );
+      }
+      if (options.hasSearchContext) {
+        guidelines.push(
+          "Ground factual claims in the attached web search sources and cite matching URLs.",
+        );
+      }
+      parts.push(guidelines.join(" "));
+    }
+
+    if (stage === "final") {
+      parts.push(THINKING_ANSWER_ADDON);
+    }
+    if (options.documentWork) {
+      parts.push(DOCUMENT_WORK_INSTRUCTION);
+    }
+    if (options.locale && options.locale !== "en") {
+      parts.push(localeReplyDirective(options.locale));
+    }
+
+    return parts.join("\n\n");
+  }
+
   const role = stage === "thinking" ? THINKING_NOTES_ROLE : AIBOT_CHAT_BEHAVIOR;
 
   const extra: string[] = [];

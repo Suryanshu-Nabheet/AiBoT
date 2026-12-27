@@ -65,6 +65,42 @@ describe("buildChatSystemPrompt", () => {
     expect(prompt).toContain("Suryanshu Nabheet");
     expect(prompt).not.toContain("## Chat");
   });
+
+  it("keeps prompts minimal and free of irrelevant rules on ordinary questions", () => {
+    const prompt = buildChatSystemPrompt({
+      modelId: "ollama/qwen3.5:2b",
+      locale: "en",
+      userQuery: "future of ai",
+      hasSearchContext: false,
+    });
+    expect(prompt).not.toContain("Suryanshu Nabheet");
+    expect(prompt).not.toContain("Qwen3.5");
+    expect(prompt).not.toContain("LaTeX");
+    expect(prompt).not.toContain("mermaid");
+    expect(prompt).not.toContain("web search");
+    expect(prompt).not.toContain("## Language");
+
+    const identity = buildChatSystemPrompt({
+      modelId: "ollama/qwen3.5:2b",
+      locale: "en",
+      userQuery: "Who built AiBoT?",
+    });
+    expect(identity).toContain("Suryanshu Nabheet");
+
+    const diagram = buildChatSystemPrompt({
+      modelId: "ollama/qwen3.5:2b",
+      locale: "en",
+      userQuery: "Explain WebRTC architecture",
+    });
+    expect(diagram).toContain("mermaid");
+
+    const math = buildChatSystemPrompt({
+      modelId: "ollama/qwen3.5:2b",
+      locale: "en",
+      userQuery: "Solve the quadratic equation x^2 + 5x + 6 = 0",
+    });
+    expect(math).toContain("LaTeX");
+  });
 });
 
 describe("composeVoiceSystemPrompt", () => {

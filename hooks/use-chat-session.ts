@@ -1604,6 +1604,8 @@ export function useChatSession({
               locale,
               thinkingStage: stage,
               documentWork: documentWorkActive,
+              userQuery: currentQuery,
+              hasSearchContext: Boolean(webSearchTrace),
             }),
             backgroundContextText,
           ]
@@ -1687,6 +1689,8 @@ export function useChatSession({
                     modelId: model,
                     locale,
                     documentWork: documentWorkActive,
+                    userQuery: currentQuery,
+                    hasSearchContext: Boolean(webSearchTrace),
                   }),
                   backgroundContextText,
                 ]
@@ -1778,6 +1782,8 @@ export function useChatSession({
                   modelId: model,
                   locale,
                   documentWork: documentWorkActive,
+                  userQuery: currentQuery,
+                  hasSearchContext: Boolean(webSearchTrace),
                 }),
                 backgroundContextText,
               ]
