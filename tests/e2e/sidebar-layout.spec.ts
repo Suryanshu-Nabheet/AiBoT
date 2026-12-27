@@ -91,4 +91,48 @@ test.describe("Sidebar layout", () => {
     await expect(page.getByText("Pinned", { exact: true })).toHaveCount(0);
     await expect(row).toBeVisible();
   });
+
+  test("keeps Recent heading pinned while scrolling a long chat list", async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name === "mobile-chrome",
+      "desktop sidebar only",
+    );
+
+    await page.addInitScript(() => {
+      const conversations: Record<string, unknown> = {};
+      for (let i = 0; i < 30; i += 1) {
+        const ts = new Date(Date.now() - i * 60_000).toISOString();
+        conversations[`chat-${i}`] = {
+          id: `chat-${i}`,
+          title: `Conversation item ${i + 1}`,
+          createdAt: ts,
+          updatedAt: ts,
+          messages: [{ id: `m-${i}`, role: "user", content: `Hello ${i}` }],
+        };
+      }
+      localStorage.setItem("conversations", JSON.stringify(conversations));
+    });
+
+    await page.goto("/");
+
+    const scroller = page.locator("[data-sidebar='content']");
+    const heading = page.getByText("Recent", { exact: true });
+    await expect(heading).toBeVisible();
+
+    const before = await heading.boundingBox();
+    const scrollerBox = await scroller.boundingBox();
+    expect(before && scrollerBox).toBeTruthy();
+
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+
+    const after = await heading.boundingBox();
+    expect(after && scrollerBox).toBeTruthy();
+    if (before && after && scrollerBox) {
+      expect(Math.abs(after.y - scrollerBox.y)).toBeLessThanOrEqual(2);
+    }
+  });
 });

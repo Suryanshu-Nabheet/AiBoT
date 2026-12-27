@@ -274,7 +274,7 @@ export const UIStructure = () => {
         </div>
       </SidebarHeader>
 
-      <SidebarContent className="min-h-0 w-full flex-1 overflow-y-auto overscroll-contain">
+      <SidebarContent className="min-h-0 w-full flex-1 gap-0 overflow-y-auto overscroll-contain">
         {loading ? (
           <SidebarGroup className="p-0">
             <SidebarGroupContent className="px-2.5 py-2">
@@ -294,8 +294,8 @@ export const UIStructure = () => {
           <>
             {pinnedExecutions.length > 0 && (
               <SidebarGroup className="p-0">
-                <SidebarGroupContent className="px-2.5 pb-1 pt-2">
-                  <SidebarGroupLabel className="h-7 px-2.5 text-xs font-medium text-sidebar-foreground/55">
+                <SidebarGroupContent className="px-2.5 pb-1">
+                  <SidebarGroupLabel className="sticky top-0 z-20 -mx-2.5 h-8 rounded-none bg-sidebar px-5 pb-1 pt-2 text-xs font-medium text-sidebar-foreground/55">
                     {t("nav.pinnedChats")}
                   </SidebarGroupLabel>
                   <SidebarMenu className="w-full gap-0.5 p-0">
@@ -306,8 +306,8 @@ export const UIStructure = () => {
             )}
 
             <SidebarGroup className="p-0">
-              <SidebarGroupContent className="px-2.5 pb-2 pt-2">
-                <SidebarGroupLabel className="h-7 px-2.5 text-xs font-medium text-sidebar-foreground/55">
+              <SidebarGroupContent className="px-2.5 pb-2">
+                <SidebarGroupLabel className="sticky top-0 z-20 -mx-2.5 h-8 rounded-none bg-sidebar px-5 pb-1 pt-2 text-xs font-medium text-sidebar-foreground/55">
                   {t("nav.recentChats")}
                 </SidebarGroupLabel>
                 {recentExecutions.length > 0 ? (
