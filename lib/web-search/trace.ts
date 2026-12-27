@@ -20,6 +20,41 @@ function labelForSearchStep(brand?: WebSearchBrand): string {
   }
 }
 
+function buildQueryStep(batch: WebSearchApiResult): WebSearchStep {
+  const hasExplicitBrandInQuery =
+    /\b(?:youtube|reddit|github|twitter|x\.com)\b/i.test(batch.query);
+  const allSameBrand =
+    batch.results.length > 0 &&
+    batch.results.every(
+      (r) =>
+        r.brand && r.brand === batch.results[0]?.brand && r.brand !== "generic",
+    );
+
+  const topBrand =
+    (hasExplicitBrandInQuery || allSameBrand) &&
+    batch.results[0]?.brand &&
+    batch.results[0].brand !== "generic"
+      ? batch.results[0].brand
+      : undefined;
+  const label = labelForSearchStep(topBrand);
+  const stepBrand = label === "Searched the web for" ? undefined : topBrand;
+  return {
+    kind: "query",
+    label,
+    query: batch.query,
+    brand: stepBrand,
+    meta:
+      batch.status === "error"
+        ? (batch.errorMessage ?? "Search unavailable")
+        : batch.results.length === 1
+          ? "1 result"
+          : batch.results.length > 1
+            ? `${batch.results.length} results`
+            : "No results",
+    sources: batch.results.slice(0, 12),
+  };
+}
+
 export function buildWebSearchTraceFromResults(
   batches: WebSearchApiResult[],
   status: WebSearchTrace["status"] = "complete",
@@ -42,38 +77,7 @@ export function buildWebSearchTraceFromResults(
 
   for (const batch of batches) {
     if (!batch.query.trim()) continue;
-    const hasExplicitBrandInQuery =
-      /\b(?:youtube|reddit|github|twitter|x\.com)\b/i.test(batch.query);
-    const allSameBrand =
-      batch.results.length > 0 &&
-      batch.results.every(
-        (r) =>
-          r.brand &&
-          r.brand === batch.results[0]?.brand &&
-          r.brand !== "generic",
-      );
-
-    const topBrand =
-      (hasExplicitBrandInQuery || allSameBrand) &&
-      batch.results[0]?.brand &&
-      batch.results[0].brand !== "generic"
-        ? batch.results[0].brand
-        : undefined;
-    const label = labelForSearchStep(topBrand);
-    const stepBrand = label === "Searched the web for" ? undefined : topBrand;
-    steps.push({
-      kind: "query",
-      label,
-      query: batch.query,
-      brand: stepBrand,
-      meta:
-        batch.status === "error"
-          ? (batch.errorMessage ?? "Search unavailable")
-          : batch.results.length > 0
-            ? `${batch.results.length} results`
-            : "No results",
-      sources: batch.results.slice(0, 12),
-    });
+    steps.push(buildQueryStep(batch));
   }
 
   return {
@@ -84,18 +88,53 @@ export function buildWebSearchTraceFromResults(
   };
 }
 
-export function buildRunningWebSearchTrace(query: string): WebSearchTrace {
+/**
+ * Build a live trace while one or more parallel search queries are in flight.
+ * Each query renders on its own row instead of being concatenated into one
+ * long string, and completed sibling queries show their sources right away.
+ */
+export function buildRunningWebSearchTrace(
+  queryOrQueries: string | string[],
+  completedBatches: WebSearchApiResult[] = [],
+): WebSearchTrace {
+  const rawList = Array.isArray(queryOrQueries)
+    ? queryOrQueries
+    : [queryOrQueries];
+  const pendingQueries = Array.from(
+    new Set(rawList.map((q) => q.trim()).filter(Boolean)),
+  );
+  const completedList = completedBatches.filter((b) => b.query.trim());
+  const completedSet = new Set(
+    completedList.map((b) => b.query.trim().toLowerCase()),
+  );
+  const remainingPending = pendingQueries.filter(
+    (q) => !completedSet.has(q.toLowerCase()),
+  );
+
+  const totalCount = completedList.length + remainingPending.length;
+  const label =
+    totalCount > 1
+      ? `Searching the web (${totalCount} queries)…`
+      : "Searching the web…";
+  const meta =
+    totalCount > 1 && completedList.length > 0
+      ? `${completedList.length}/${totalCount} done`
+      : undefined;
+
+  const steps: WebSearchStep[] = [
+    { kind: "summary", label, ...(meta ? { meta } : {}) },
+    ...completedList.map(buildQueryStep),
+    ...remainingPending.map((query) => ({
+      kind: "query" as const,
+      label: "Searching for",
+      query,
+      meta: "In progress",
+    })),
+  ];
+
   return {
     status: "running",
     queriedAt: new Date().toISOString(),
-    steps: [
-      { kind: "summary", label: "Searching the web…" },
-      {
-        kind: "query",
-        label: "Query",
-        query,
-        meta: "In progress",
-      },
-    ],
+    steps,
   };
 }

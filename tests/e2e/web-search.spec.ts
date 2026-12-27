@@ -67,19 +67,21 @@ test.describe("Agentic web search tool", () => {
   test("executes model-chosen web_search queries in parallel and renders sources + citations", async ({
     page,
   }) => {
-    let sentQueries: string[] = [];
+    const sentQueries: string[] = [];
     await page.route("**/api/web-search", async (route) => {
       if (route.request().method() !== "POST") {
         await route.continue();
         return;
       }
       const body = route.request().postDataJSON() as { queries?: string[] };
-      sentQueries = body.queries ?? [];
+      const batchQueries = body.queries ?? [];
+      sentQueries.push(...batchQueries);
+      await new Promise((resolve) => setTimeout(resolve, 250));
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          batches: sentQueries.map((query) => ({
+          batches: batchQueries.map((query) => ({
             query,
             status: "complete",
             results: [
@@ -118,10 +120,12 @@ test.describe("Agentic web search tool", () => {
     await expect(page.getByTestId("web-search-trace")).toBeVisible({
       timeout: 15_000,
     });
-    expect(sentQueries).toEqual([
-      "AI news December 2026",
-      "major AI releases 2026",
-    ]);
+    await expect(
+      page.getByText(/summary grounded in search results/i),
+    ).toBeVisible({ timeout: 15_000 });
+    expect(new Set(sentQueries)).toEqual(
+      new Set(["AI news December 2026", "major AI releases 2026"]),
+    );
     await expect(
       page
         .locator('[data-source-link="row"]')
@@ -130,9 +134,6 @@ test.describe("Agentic web search tool", () => {
         })
         .first(),
     ).toBeVisible();
-    await expect(
-      page.getByText(/summary grounded in search results/i),
-    ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: /search web/i })).toHaveCount(
       0,
     );

@@ -63,39 +63,32 @@ function mergeBatchesIntoTrace(
   return buildWebSearchTraceFromResults(batches, status, errorMessage);
 }
 
-async function runWebSearchTool(
-  rawArgs: string,
-  context: ExecuteToolsContext,
-): Promise<{ content: string; batches: WebSearchApiResult[] }> {
+function extractQueriesFromArgs(rawArgs: string): string[] {
   const args = parseToolArguments<{ queries?: unknown; query?: unknown }>(
     rawArgs,
   );
-  const queryList: string[] = Array.isArray(args.queries)
-    ? args.queries
-        .map((q) => String(q ?? "").trim())
-        .filter(Boolean)
-        .slice(0, 3)
-    : typeof args.query === "string" && args.query.trim()
-      ? [args.query.trim()]
-      : [];
-
-  if (queryList.length === 0) {
-    return {
-      content: JSON.stringify({
-        error: "No search queries provided. Pass a non-empty `queries` array.",
-      }),
-      batches: [],
-    };
+  if (Array.isArray(args.queries)) {
+    return args.queries
+      .map((q) => String(q ?? "").trim())
+      .filter(Boolean)
+      .slice(0, 3);
   }
+  if (typeof args.query === "string" && args.query.trim()) {
+    return [args.query.trim()];
+  }
+  return [];
+}
 
-  context.onTraceUpdate(buildRunningWebSearchTrace(queryList.join(" · ")));
-
+async function fetchSingleSearchQuery(
+  query: string,
+  context: ExecuteToolsContext,
+): Promise<WebSearchApiResult[]> {
   const response = await fetch("/api/web-search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      query: queryList[0],
-      queries: queryList,
+      query,
+      queries: [query],
       maxResults: 6,
     }),
     signal: context.signal,
@@ -106,23 +99,66 @@ async function runWebSearchTool(
       message?: string;
     };
     const errorMessage = payload.message ?? `HTTP ${response.status}`;
-    return {
-      content: JSON.stringify({ error: errorMessage, queries: queryList }),
-      batches: [
-        {
-          query: queryList.join(" · "),
-          results: [],
-          status: "error",
-          errorMessage,
-        },
-      ],
-    };
+    return [
+      {
+        query,
+        results: [],
+        status: "error",
+        errorMessage,
+      },
+    ];
   }
 
   const data = (await response.json()) as {
     batches?: WebSearchApiResult[];
   };
-  const batches = Array.isArray(data.batches) ? data.batches : [];
+  return Array.isArray(data.batches) && data.batches.length > 0
+    ? data.batches
+    : [{ query, results: [], status: "complete" }];
+}
+
+async function runWebSearchTool(
+  rawArgs: string,
+  context: ExecuteToolsContext,
+  onBatchComplete: (batches: WebSearchApiResult[]) => void,
+): Promise<{ content: string; batches: WebSearchApiResult[] }> {
+  const queryList = extractQueriesFromArgs(rawArgs);
+
+  if (queryList.length === 0) {
+    return {
+      content: JSON.stringify({
+        error: "No search queries provided. Pass a non-empty `queries` array.",
+      }),
+      batches: [],
+    };
+  }
+
+  // Run each query independently in parallel so fast queries transition from
+  // "In progress" to live results immediately instead of waiting on siblings.
+  const nestedBatches = await Promise.all(
+    queryList.map(async (query) => {
+      try {
+        const resultBatches = await fetchSingleSearchQuery(query, context);
+        onBatchComplete(resultBatches);
+        return resultBatches;
+      } catch (error) {
+        if (context.signal.aborted) throw error;
+        const failed: WebSearchApiResult[] = [
+          {
+            query,
+            results: [],
+            status: "error",
+            errorMessage:
+              error instanceof Error ? error.message : "Search failed.",
+          },
+        ];
+        onBatchComplete(failed);
+        return failed;
+      }
+    }),
+  );
+
+  const batches = nestedBatches.flat();
   const usable = batches.filter((b) => b.status !== "error");
   const formatted = formatWebSearchContextForModel(usable, context.locale);
   const today = new Date().toISOString().slice(0, 10);
@@ -209,6 +245,39 @@ export async function executeAgentToolCalls(
   context: ExecuteToolsContext,
 ): Promise<ExecuteToolsResult> {
   const collectedBatches: WebSearchApiResult[] = [...context.existingBatches];
+  const pendingQueries = Array.from(
+    new Set(
+      toolCalls
+        .filter((call) => call.function.name === "web_search")
+        .flatMap((call) => extractQueriesFromArgs(call.function.arguments)),
+    ),
+  );
+
+  // Show every parallel search query on its own row immediately on frame 1.
+  if (pendingQueries.length > 0) {
+    context.onTraceUpdate(
+      buildRunningWebSearchTrace(pendingQueries, collectedBatches),
+    );
+  }
+
+  const handleBatchComplete = (newBatches: WebSearchApiResult[]) => {
+    if (newBatches.length === 0) return;
+    collectedBatches.push(...newBatches);
+    const completedSet = new Set(
+      collectedBatches.map((b) => b.query.trim().toLowerCase()),
+    );
+    const remaining = pendingQueries.filter(
+      (q) => !completedSet.has(q.toLowerCase()),
+    );
+    if (remaining.length > 0) {
+      context.onTraceUpdate(
+        buildRunningWebSearchTrace(remaining, collectedBatches),
+      );
+      return;
+    }
+    const trace = mergeBatchesIntoTrace(collectedBatches);
+    if (trace) context.onTraceUpdate(trace);
+  };
 
   const messages = await Promise.all(
     toolCalls.map(async (call): Promise<AgentToolMessage> => {
@@ -218,12 +287,8 @@ export async function executeAgentToolCalls(
           const result = await runWebSearchTool(
             call.function.arguments,
             context,
+            handleBatchComplete,
           );
-          if (result.batches.length > 0) {
-            collectedBatches.push(...result.batches);
-            const trace = mergeBatchesIntoTrace(collectedBatches);
-            if (trace) context.onTraceUpdate(trace);
-          }
           return {
             role: "tool",
             tool_call_id: call.id,

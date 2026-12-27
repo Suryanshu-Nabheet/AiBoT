@@ -131,7 +131,12 @@ function QueryStepBlock({
           {step.query ? <QueryChip query={step.query} /> : null}
         </div>
         {step.meta ? (
-          <span className="shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">
+          <span
+            className={cn(
+              "shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground",
+              step.meta === "In progress" && "animate-pulse",
+            )}
+          >
             {step.meta}
           </span>
         ) : null}
@@ -219,7 +224,15 @@ export function WebSearch({
       />
 
       <Collapse open={showBody}>
-        <div className={cn(PANEL_RAIL, querySteps.length > 1 && "space-y-5")}>
+        <div
+          className={cn(
+            PANEL_RAIL,
+            querySteps.length > 1 &&
+              (querySteps.some((s) => s.sources?.length)
+                ? "space-y-4"
+                : "space-y-2.5"),
+          )}
+        >
           {querySteps.map((step, i) => (
             <QueryStepBlock key={`${step.query}-${i}`} step={step} />
           ))}

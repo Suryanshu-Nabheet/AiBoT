@@ -292,7 +292,8 @@ export const ChatMessage = memo(
                 {!isUser &&
                   isStreaming &&
                   loadingStatus &&
-                  !hasThinkingPanel && (
+                  !hasThinkingPanel &&
+                  !message.webSearchTrace && (
                     <div className="mb-2 w-full">
                       <TextShimmer
                         className="text-sm font-medium"
