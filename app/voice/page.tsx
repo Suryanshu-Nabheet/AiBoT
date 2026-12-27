@@ -40,6 +40,7 @@ import {
   pickBestSpeechVoice,
 } from "@/lib/voice/transcript";
 import {
+  formatForSpeechSynthesis,
   normalizeSpokenText,
   splitIntoSpokenSentences,
 } from "@/lib/voice/spoken-response";
@@ -227,16 +228,19 @@ export default function VoicePage() {
     };
   }, [stopSpeechPlayback]);
 
-  // Zero-API-key Indian Jarvis-style speech playback using chunked local voices
-  // with calm pacing and natural breathing pauses between sentences.
+  // Zero-API-key original British Jarvis-style speech playback.
+  // Keeps transcript readable while formatting acronyms/tech terms for smooth speech.
   const speakResponse = useCallback(
     (text: string) => {
       stopSpeechPlayback();
       const synth = synthRef.current;
       if (!synth) return;
 
-      const cleanText = cleanVoiceSpeechText(text);
-      const chunks = splitIntoSpokenSentences(cleanText);
+      const speakableText = formatForSpeechSynthesis(
+        cleanVoiceSpeechText(text),
+        locale,
+      );
+      const chunks = splitIntoSpokenSentences(speakableText, 260);
       if (chunks.length === 0) return;
 
       const token = speechTokenRef.current;
@@ -253,12 +257,21 @@ export default function VoicePage() {
             setIsSpeaking(false);
             return;
           }
+          // Resume in case Chromium paused the speech synthesis queue.
+          if (synth.paused) {
+            try {
+              synth.resume();
+            } catch {
+              // Ignore resume failures.
+            }
+          }
           const utterance = new SpeechSynthesisUtterance(chunks[index]);
           utterance.lang =
-            chosen?.lang || (locale === "hi" ? "hi-IN" : "en-IN");
-          // Calm, poised, warm Indian-Jarvis pacing rather than rushed robotic TTS.
-          utterance.rate = locale === "hi" ? 0.96 : 0.94;
-          utterance.pitch = locale === "hi" ? 0.98 : 0.92;
+            chosen?.lang || (locale === "hi" ? "hi-IN" : "en-GB");
+          // Original Jarvis composure: crisp, poised, slightly warm register.
+          utterance.rate = locale === "hi" ? 0.98 : 0.96;
+          utterance.pitch = locale === "hi" ? 1.0 : 0.95;
+          utterance.volume = 1.0;
           if (chosen) utterance.voice = chosen;
 
           activeUtteranceRef.current = utterance;
@@ -273,11 +286,10 @@ export default function VoicePage() {
               setIsSpeaking(false);
               return;
             }
-            // Brief natural breathing pause between sentence chunks.
             pauseTimerRef.current = window.setTimeout(() => {
               pauseTimerRef.current = null;
               playNext();
-            }, 120);
+            }, 60);
           };
           utterance.onerror = () => {
             if (speechTokenRef.current !== token) return;

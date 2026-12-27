@@ -241,3 +241,215 @@ export function splitIntoSpokenSentences(
   if (current) chunks.push(current);
   return chunks;
 }
+
+// Initialisms that speech synthesizers often mispronounce as words (e.g. "AGI" -> "agi").
+// Note: intentionally excludes word-acronyms like NASA, ASAP, RAM, GIF, YOLO.
+const SPOKEN_INITIALISMS = new Set([
+  "AGI",
+  "AI",
+  "API",
+  "ASI",
+  "ANI",
+  "AWS",
+  "BLE",
+  "BTW",
+  "CD",
+  "CDN",
+  "CI",
+  "CLI",
+  "CNN",
+  "CPU",
+  "CRM",
+  "CSS",
+  "CSV",
+  "CV",
+  "DC",
+  "DL",
+  "DNS",
+  "EMI",
+  "EQ",
+  "ERP",
+  "EU",
+  "FAQ",
+  "FBI",
+  "FPS",
+  "FTP",
+  "FYI",
+  "GAN",
+  "GB",
+  "GBP",
+  "GCP",
+  "GDP",
+  "GMT",
+  "GPS",
+  "GPT",
+  "GPU",
+  "GST",
+  "HDR",
+  "HTML",
+  "HTTP",
+  "HTTPS",
+  "IDE",
+  "INR",
+  "IQ",
+  "IST",
+  "JS",
+  "JWT",
+  "KB",
+  "KPI",
+  "LCD",
+  "LED",
+  "LLM",
+  "LTE",
+  "MB",
+  "MCP",
+  "MFA",
+  "ML",
+  "MVP",
+  "NFC",
+  "NLP",
+  "OKR",
+  "OLED",
+  "ORM",
+  "OS",
+  "PC",
+  "PDF",
+  "PNG",
+  "PR",
+  "PRD",
+  "PST",
+  "QR",
+  "RBI",
+  "RGB",
+  "RL",
+  "RNN",
+  "ROI",
+  "RPC",
+  "SDK",
+  "SEO",
+  "SFTP",
+  "SLA",
+  "SLM",
+  "SMS",
+  "SQL",
+  "SSD",
+  "SSH",
+  "SSL",
+  "SSO",
+  "STT",
+  "SVG",
+  "TB",
+  "TCP",
+  "TLS",
+  "TS",
+  "TTS",
+  "TV",
+  "UAT",
+  "UDP",
+  "UI",
+  "UK",
+  "UN",
+  "UPI",
+  "URL",
+  "US",
+  "USA",
+  "USB",
+  "USD",
+  "UTC",
+  "UX",
+  "VLM",
+  "VPN",
+  "VR",
+  "WAV",
+  "WHO",
+  "XML",
+  "XR",
+  "YAML",
+  "HDMI",
+  "JSON",
+  "CRUD",
+  "CORS",
+  "B2B",
+  "B2C",
+  "MP3",
+  "MP4",
+  "UT",
+  "AR",
+]);
+
+const EXACT_SPOKEN_OVERRIDES: Record<string, string> = {
+  SQL: "sequel",
+  JSON: "jay-son",
+  YAML: "yammel",
+  SaaS: "sass",
+  PaaS: "pass",
+  IaaS: "eye-ass",
+  "Wi-Fi": "why-fye",
+  "C++": "C plus plus",
+  "C#": "C sharp",
+  "Node.js": "Node J S",
+  "Next.js": "Next J S",
+  "React.js": "React J S",
+  "Vue.js": "View J S",
+  TypeScript: "TypeScript",
+  kWh: "kilowatt hours",
+  "km/h": "kilometers per hour",
+  mph: "miles per hour",
+  B2B: "B to B",
+  B2C: "B to C",
+  gRPC: "G R P C",
+  OAuth: "oh-auth",
+  OpenAI: "Open A I",
+  AiBoT: "A I Bot",
+};
+
+/**
+ * Prepare normalized spoken text specifically for SpeechSynthesis playback.
+ * Keeps the transcript readable ("AGI", "API", "Next.js") while ensuring the
+ * voice pronounces initialisms and tech terms cleanly like a real human.
+ */
+export function formatForSpeechSynthesis(text: string, locale = "en"): string {
+  const normalized = normalizeSpokenText(text);
+  if (!normalized) return "";
+  if (locale === "hi") return normalized;
+
+  let out = normalized;
+
+  // Apply explicit tech/brand pronunciation overrides first.
+  for (const [term, spoken] of Object.entries(EXACT_SPOKEN_OVERRIDES)) {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(
+      new RegExp(`(^|[^a-zA-Z0-9])${escaped}(?=$|[^a-zA-Z0-9])`, "g"),
+      `$1${spoken}`,
+    );
+  }
+
+  // Expand units glued or spaced next to numbers BEFORE spelling initialisms
+  // so both "16GB" and "16 GB" become "16 gigabytes".
+  out = out.replace(/\b(\d+)\s*ms\b/g, "$1 milliseconds");
+  out = out.replace(/\b(\d+)\s*GHz\b/gi, "$1 gigahertz");
+  out = out.replace(/\b(\d+)\s*MHz\b/gi, "$1 megahertz");
+  out = out.replace(/\b(\d+)\s*GB\b/g, "$1 gigabytes");
+  out = out.replace(/\b(\d+)\s*MB\b/g, "$1 megabytes");
+  out = out.replace(/\b(\d+)\s*KB\b/g, "$1 kilobytes");
+  out = out.replace(/\b(\d+)\s*TB\b/g, "$1 terabytes");
+  out = out.replace(/\b(\d+)\s*FPS\b/g, "$1 frames per second");
+
+  // Spell out uppercase initialisms (and simple plurals like "APIs", "GPUs", "LLMs")
+  // using spaces so British/US neural voices articulate each letter fluidly
+  // instead of trying to pronounce "AGI" as "agg-ee".
+  out = out.replace(/\b([A-Z]{2,5})(s?)\b/g, (match, acr: string, plural) => {
+    if (!SPOKEN_INITIALISMS.has(acr)) return match;
+    if (acr === "OK") return "okay";
+    const spelled = acr.split("").join(" ");
+    return plural ? `${spelled}s` : spelled;
+  });
+
+  // Also handle "A.G.I." / "U.S." dotted forms cleanly.
+  out = out.replace(
+    /\b([A-Z])\.([A-Z])\.(?:([A-Z])\.)?(?:([A-Z])\.)?\b/g,
+    (m) => m.replace(/\./g, " ").replace(/\s+/g, " ").trim(),
+  );
+
+  return out.replace(/\s{2,}/g, " ").trim();
+}

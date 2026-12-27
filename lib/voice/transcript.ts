@@ -83,10 +83,10 @@ export function cleanVoiceSpeechText(raw: string): string {
 }
 
 /**
- * Pick the warmest, most natural local SpeechSynthesis voice available with
- * zero API keys required.
- * For English, prioritizes Indian male ("Indian Jarvis") voices first,
- * followed by calm British male voices, then other natural English voices.
+ * Pick the warmest, crispest SpeechSynthesis voice available with zero API keys.
+ * For English, strictly prioritizes original Marvel Jarvis-style British male
+ * voices (en-GB), followed by natural US English voices — never Indian-accent
+ * English voices.
  */
 export function pickBestSpeechVoice(
   voices: SpeechSynthesisVoice[],
@@ -99,6 +99,12 @@ export function pickBestSpeechVoice(
   );
   const pool = matching.length > 0 ? matching : voices;
 
+  // Exclude Indian-accent English voices when speaking English.
+  const englishPool = isHindi
+    ? pool
+    : pool.filter((v) => !v.lang.toLowerCase().startsWith("en-in"));
+  const candidatePool = englishPool.length > 0 ? englishPool : pool;
+
   const preferredNames = isHindi
     ? [
         "Microsoft Madhur Online (Natural)",
@@ -108,21 +114,12 @@ export function pickBestSpeechVoice(
         "Neerja",
       ]
     : [
-        // Indian Jarvis-style male voices first (free, zero API key)
-        "Microsoft Prabhat Online (Natural)",
-        "Aman (Premium)",
-        "Aman (Enhanced)",
-        "Rishi (Premium)",
-        "Rishi (Enhanced)",
-        "Prabhat",
-        "Aman",
-        "Rishi",
-        "Microsoft Ravi",
-        "Neeraj",
-        // Classic British Jarvis-style fallback
+        // Original Marvel Jarvis-style refined British male voices
         "Daniel (Premium)",
         "Daniel (Enhanced)",
+        "Oliver (Premium)",
         "Oliver (Enhanced)",
+        "Arthur (Premium)",
         "Arthur (Enhanced)",
         "Malcolm (Enhanced)",
         "Microsoft Ryan Online (Natural)",
@@ -131,7 +128,8 @@ export function pickBestSpeechVoice(
         "Oliver",
         "Arthur",
         "Microsoft George",
-        // Natural general fallback
+        "Libby",
+        // Natural neutral/US fallback voices
         "Microsoft Guy Online (Natural)",
         "Google US English",
         "Samantha (Enhanced)",
@@ -150,14 +148,17 @@ export function pickBestSpeechVoice(
   };
 
   for (const target of preferredNames) {
-    const found = pool.find((v) => matchesVoiceName(v.name, target));
+    const found = candidatePool.find((v) => matchesVoiceName(v.name, target));
     if (found) return found;
   }
 
   return (
-    pool.find((v) => v.lang.toLowerCase() === (isHindi ? "hi-in" : "en-in")) ??
-    pool.find((v) => v.lang.toLowerCase() === (isHindi ? "hi-in" : "en-gb")) ??
-    pool.find((v) => v.lang.toLowerCase() === (isHindi ? "hi-in" : "en-us")) ??
-    pool[0]
+    candidatePool.find(
+      (v) => v.lang.toLowerCase() === (isHindi ? "hi-in" : "en-gb"),
+    ) ??
+    candidatePool.find(
+      (v) => v.lang.toLowerCase() === (isHindi ? "hi-in" : "en-us"),
+    ) ??
+    candidatePool[0]
   );
 }

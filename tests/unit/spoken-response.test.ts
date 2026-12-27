@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  formatForSpeechSynthesis,
   normalizeSpokenText,
   splitIntoSpokenSentences,
 } from "@/lib/voice/spoken-response";
@@ -66,36 +67,49 @@ describe("splitIntoSpokenSentences", () => {
   });
 });
 
-describe("pickBestSpeechVoice", () => {
-  it("prefers Indian Jarvis-style male voices first for English", () => {
-    const fakeVoices = [
-      { name: "Fred", lang: "en-US" },
-      { name: "Google US English", lang: "en-US" },
-      { name: "Daniel", lang: "en-GB" },
-      { name: "Rishi", lang: "en-IN" },
-      { name: "Samantha", lang: "en-US" },
-    ] as SpeechSynthesisVoice[];
-
-    expect(pickBestSpeechVoice(fakeVoices, "en")?.name).toBe("Rishi");
-
-    const withPrabhat = [
-      ...fakeVoices,
-      { name: "Microsoft Prabhat Online (Natural)", lang: "en-IN" },
-    ] as SpeechSynthesisVoice[];
-    expect(pickBestSpeechVoice(withPrabhat, "en")?.name).toBe(
-      "Microsoft Prabhat Online (Natural)",
+describe("formatForSpeechSynthesis", () => {
+  it("spells out initialisms like AGI, API, LLM, GPU, and URL naturally", () => {
+    const out = formatForSpeechSynthesis(
+      "AGI will rely on AI APIs, LLMs, and GPUs over a secure URL.",
     );
+    expect(out).toContain("A G I");
+    expect(out).toContain("A I");
+    expect(out).toContain("A P Is");
+    expect(out).toContain("L L Ms");
+    expect(out).toContain("G P Us");
+    expect(out).toContain("U R L");
   });
 
-  it("falls back to refined British male voices when no Indian voice is installed", () => {
+  it("handles lowercase words safely and pronounces tech terms and units naturally", () => {
+    const out = formatForSpeechSynthesis(
+      "NASA helps us build Next.js apps with SQL, 16GB RAM, and 200ms latency.",
+    );
+    expect(out).toContain("NASA");
+    expect(out).toContain(" helps us ");
+    expect(out).toContain("Next J S");
+    expect(out).toContain("sequel");
+    expect(out).toContain("16 gigabytes");
+    expect(out).toContain("200 milliseconds");
+  });
+});
+
+describe("pickBestSpeechVoice", () => {
+  it("prefers original British Jarvis-style voices and skips Indian-accent English voices", () => {
     const fakeVoices = [
-      { name: "Fred", lang: "en-US" },
+      { name: "Rishi", lang: "en-IN" },
+      { name: "Microsoft Prabhat Online (Natural)", lang: "en-IN" },
       { name: "Google US English", lang: "en-US" },
-      { name: "Daniel (Enhanced)", lang: "en-GB" },
+      { name: "Daniel", lang: "en-GB" },
       { name: "Samantha", lang: "en-US" },
     ] as SpeechSynthesisVoice[];
 
-    expect(pickBestSpeechVoice(fakeVoices, "en")?.name).toBe(
+    expect(pickBestSpeechVoice(fakeVoices, "en")?.name).toBe("Daniel");
+
+    const withEnhanced = [
+      ...fakeVoices,
+      { name: "Daniel (Enhanced)", lang: "en-GB" },
+    ] as SpeechSynthesisVoice[];
+    expect(pickBestSpeechVoice(withEnhanced, "en")?.name).toBe(
       "Daniel (Enhanced)",
     );
   });
