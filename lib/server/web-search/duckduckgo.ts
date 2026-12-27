@@ -101,7 +101,19 @@ export function parseDuckDuckGoLiteHtml(
     if (!title || !href.startsWith("http")) continue;
     if (href.includes("duckduckgo.com")) continue;
 
-    pushUniqueResult(results, seen, sourceFromHref(href, title), maxResults);
+    // Extract the snippet cell that follows each Lite result link row.
+    const tail = html.slice(match.index, match.index + 1600);
+    const snippetMatch = tail.match(
+      /class=["'][^"']*\bresult-snippet\b[^"']*["'][^>]*>([\s\S]*?)<\/td>/i,
+    );
+    const snippet = snippetMatch ? stripHtml(snippetMatch[1]) : undefined;
+
+    pushUniqueResult(
+      results,
+      seen,
+      sourceFromHref(href, title, snippet || undefined),
+      maxResults,
+    );
   }
 
   return results;
@@ -120,9 +132,10 @@ async function searchDuckDuckGoLite(
     cache: "no-store",
   });
 
-  if (!response.ok) return [];
+  if (response.status !== 200) return [];
 
   const html = await response.text();
+  if (isDuckDuckGoBlockedHtml(html)) return [];
   return parseDuckDuckGoLiteHtml(html, maxResults);
 }
 
@@ -240,7 +253,7 @@ export async function searchDuckDuckGo(
         signal,
         cache: "no-store",
       });
-      if (getResponse.ok) {
+      if (getResponse.status === 200) {
         const getHtml = await getResponse.text();
         if (!isDuckDuckGoBlockedHtml(getHtml)) {
           results = parseDuckDuckGoHtml(getHtml, maxResults);
@@ -261,7 +274,7 @@ export async function searchDuckDuckGo(
           cache: "no-store",
         });
 
-        if (response.ok) {
+        if (response.status === 200) {
           const html = await response.text();
           if (!isDuckDuckGoBlockedHtml(html)) {
             results = parseDuckDuckGoHtml(html, maxResults);

@@ -6,6 +6,8 @@ import { searchDuckDuckGo } from "@/lib/server/web-search/duckduckgo";
 import { searchBrave } from "@/lib/server/web-search/brave";
 import { searchBing } from "@/lib/server/web-search/bing";
 import { searchWikipediaEn } from "@/lib/server/web-search/wikipedia";
+import { searchGitHub } from "@/lib/server/web-search/github";
+import { searchHackerNews } from "@/lib/server/web-search/hackernews";
 import { finalizeSearchResults } from "@/lib/server/web-search/quality";
 import { enrichSourcesWithPageExcerpts } from "@/lib/server/web-search/enrich";
 import { runProviderWithResilience } from "@/lib/server/web-search/provider-resilience";
@@ -16,17 +18,21 @@ import type { WebSearchApiResult } from "@/lib/web-search/types";
 const SEARCH_BUDGET_MS = 6_500;
 
 /**
- * Available keyless providers. The orchestrator selects providers by query
- * type, then runs the selected providers concurrently:
- * - Tavily: Real-time keyless web search for LLMs (`X-Tavily-Access-Mode: keyless`).
- * - Google News RSS: Current news coverage, supports English & Hindi.
+ * Available keyless providers (with optional API keys for Brave/Tavily/GitHub).
+ * The orchestrator runs relevant providers concurrently:
+ * - Tavily: Real-time web search (`TAVILY_API_KEY` or keyless fallback).
+ * - GitHub: Public user & repo REST API (reliable on Vercel serverless).
+ * - Hacker News: Algolia search API for tech, AI, and releases (Vercel-safe).
+ * - Google News RSS: Current news & entity coverage, supports English & Hindi.
  * - English Wikipedia OpenSearch: Stable entity and general-knowledge fallback.
- * - DuckDuckGo: GET/POST HTML + Lite + Instant Answer.
- * - Brave: Datacenter HTML scraper with graceful recovery.
- * - Bing: US market HTML SERP with decoded click redirect URLs.
+ * - DuckDuckGo: GET/POST HTML + Lite (with snippets) + Instant Answer.
+ * - Brave: Official Search API (`BRAVE_SEARCH_API_KEY`) or HTML fallback.
+ * - Bing: HTML SERP with bot-tarpit guard.
  */
 const PROVIDERS = [
   { name: "tavily", search: searchTavily },
+  { name: "github", search: searchGitHub },
+  { name: "hackernews", search: searchHackerNews },
   { name: "google_news", search: searchGoogleNews },
   { name: "duckduckgo", search: searchDuckDuckGo },
   { name: "brave", search: searchBrave },
@@ -60,16 +66,15 @@ export async function searchWeb(
     /\b(latest|recent(?:ly)?|current(?:ly)?|today|yesterday|tonight|breaking|news|headlines?|developments?|announcements?|events?|happening|trending|released?|launched?|updates?|price|weather|forecast|score|results|gpt[- ]?\d|grok|claude|gemini|deepseek|qwen|llama|mistral|sora|blackwell|nemotron|202[4-9]|203\d)\b|\breact\s*19\b|\bnext\.?js\s*1[56]\b|\btailwind\s*v?4\b/i.test(
       trimmed,
     );
-  const isNewsQuery =
-    /\b(news|headlines?|developments?|happening|trending|released?|announced|launch(?:ed)?|breaking|updates?)\b/i.test(
-      trimmed,
-    ) ||
-    /\b(latest|recent|current)\b.{0,50}\b(ai|technology|tech|model|product|framework|software|world|india|us|market)\b/i.test(
-      trimmed,
-    );
   const providers = PROVIDERS.filter(({ search }) => {
-    if (search === searchGoogleNews) return isNewsQuery;
     if (search === searchWikipediaEn) return !isFreshOrNews;
+    if (search === searchHackerNews)
+      return (
+        isFreshOrNews ||
+        /\b(ai|app|api|code|dev|framework|github|js|llm|model|next\.?js|open[- ]?source|react|repo|rust|python|startup|tech|tool|typescript|vercel|web)\b/i.test(
+          trimmed,
+        )
+      );
     return true;
   });
 

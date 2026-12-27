@@ -1,6 +1,6 @@
 import type { WebSearchApiResult } from "@/lib/web-search/types";
 
-const MAX_SOURCES = 6;
+const MAX_SOURCES = 8;
 const MAX_EVIDENCE_CHARS = 1_600;
 const MAX_CONTEXT_CHARS = 12_000;
 
@@ -9,9 +9,9 @@ export function formatWebSearchContextForModel(
   locale: "en" | "hi" = "en",
 ): string {
   const seen = new Set<string>();
-  const sources = batches.flatMap((batch) =>
+  const collected = batches.flatMap((batch) =>
     batch.results.flatMap((result) => {
-      if (!result.pageExcerpt?.trim() && !result.snippet?.trim()) return [];
+      if (!result.href?.trim() || !result.title?.trim()) return [];
       let key = result.href.toLowerCase().split("#", 1)[0] ?? result.href;
       try {
         const url = new URL(result.href);
@@ -30,6 +30,14 @@ export function formatWebSearchContextForModel(
       return [{ query: batch.query, result }];
     }),
   );
+
+  // Rank sources with extracted page text or snippets ahead of bare title+URL leads.
+  const sources = collected.sort((a, b) => {
+    const score = (item: typeof a) =>
+      (item.result.pageExcerpt?.trim() ? 2 : 0) +
+      (item.result.snippet?.trim() ? 1 : 0);
+    return score(b) - score(a);
+  });
 
   if (sources.length === 0) {
     return locale === "hi"

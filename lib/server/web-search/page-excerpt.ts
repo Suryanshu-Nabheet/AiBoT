@@ -6,18 +6,21 @@ import { request as httpRequest, type RequestOptions } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { stripHtml } from "@/lib/server/web-search/common";
+import { fetchGitHubPageText } from "@/lib/server/web-search/github";
 
 const PAGE_TIMEOUT_MS = 8_000;
+const JINA_TIMEOUT_MS = 4_500;
 const DNS_TIMEOUT_MS = 1_500;
-const MAX_HTML_BYTES = 120_000;
-const MAX_EXCERPT_CHARS = 2_200;
+const MAX_HTML_BYTES = 350_000;
+const MAX_EXCERPT_CHARS = 2_400;
+const MIN_READABLE_BODY_CHARS = 120;
 
 const FETCH_HEADERS = {
   Accept:
     "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
   "Accept-Language": "en-US,en;q=0.9",
   "User-Agent":
-    "Mozilla/5.0 (compatible; AiBoT/1.0; +https://github.com/Suryanshu-Nabheet/AiBoT)",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 };
 
 export function isSafePublicHttpUrl(href: string): boolean {
@@ -151,16 +154,15 @@ function requestPublicPage(
       },
       (response) => {
         const status = response.statusCode ?? 0;
-        const contentLength = Number(response.headers["content-length"]);
         const contentType = String(
           response.headers["content-type"] ?? "",
         ).toLowerCase();
         if (
-          (Number.isFinite(contentLength) && contentLength > MAX_HTML_BYTES) ||
           (contentType &&
             !contentType.includes("text/html") &&
             !contentType.includes("text/plain") &&
-            !contentType.includes("application/xhtml+xml")) ||
+            !contentType.includes("application/xhtml+xml") &&
+            !contentType.includes("application/json")) ||
           (status >= 300 && status < 400)
         ) {
           response.destroy();
@@ -212,15 +214,111 @@ function requestPublicPage(
   });
 }
 
-function metaDescription(html: string): string | undefined {
-  const match = html.match(
-    /<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i,
+function getMetaContent(html: string, key: string): string | undefined {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const forward = new RegExp(
+    `<meta[^>]+(?:name|property)=["']${escaped}["'][^>]+content=["']([^"']+)["']`,
+    "i",
   );
-  if (match?.[1]) return decodeEntities(match[1].trim());
-  const og = html.match(
-    /<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i,
+  const reverse = new RegExp(
+    `<meta[^>]+content=["']([^"']+)["'][^>]+(?:name|property)=["']${escaped}["']`,
+    "i",
   );
-  return og?.[1] ? decodeEntities(og[1].trim()) : undefined;
+  const raw = html.match(forward)?.[1] ?? html.match(reverse)?.[1];
+  return raw ? decodeEntities(raw.trim()) : undefined;
+}
+
+function extractPageMetadata(html: string): string | undefined {
+  const title =
+    html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() ??
+    getMetaContent(html, "og:title") ??
+    getMetaContent(html, "twitter:title");
+  const description =
+    getMetaContent(html, "description") ??
+    getMetaContent(html, "og:description") ??
+    getMetaContent(html, "twitter:description");
+
+  const jsonLdParts: string[] = [];
+  for (const match of html.matchAll(
+    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
+  )) {
+    const raw = match[1]?.trim();
+    if (!raw || raw.length > 20_000) continue;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      for (const item of items) {
+        if (!item || typeof item !== "object") continue;
+        const rec = item as Record<string, unknown>;
+        for (const field of [
+          "name",
+          "headline",
+          "jobTitle",
+          "description",
+          "alternateName",
+        ]) {
+          const val = rec[field];
+          if (typeof val === "string" && val.trim()) {
+            jsonLdParts.push(val.trim());
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed JSON-LD blocks
+    }
+    if (jsonLdParts.length >= 6) break;
+  }
+
+  const parts = Array.from(
+    new Set(
+      [
+        title ? decodeEntities(stripHtml(title)) : "",
+        description ?? "",
+        ...jsonLdParts,
+      ].filter(Boolean),
+    ),
+  );
+  return parts.length > 0 ? parts.join(" — ") : undefined;
+}
+
+function isBlockedOrShellText(text: string): boolean {
+  if (text.length < MIN_READABLE_BODY_CHARS) return true;
+  return /just a moment\.\.\.|enable javascript and cookies|checking your browser|access denied|attention required!\s*\|\s*cloudflare|sign in to linkedin|join now to see/i.test(
+    text.slice(0, 600),
+  );
+}
+
+async function fetchViaJinaReader(
+  href: string,
+  externalSignal?: AbortSignal,
+): Promise<string | undefined> {
+  if (!isSafePublicHttpUrl(href)) return undefined;
+  if (externalSignal?.aborted) return undefined;
+
+  const controller = new AbortController();
+  const signal = externalSignal
+    ? AbortSignal.any([controller.signal, externalSignal])
+    : controller.signal;
+  const timer = setTimeout(() => controller.abort(), JINA_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(`https://r.jina.ai/${href}`, {
+      headers: {
+        Accept: "text/plain",
+        "X-Return-Format": "text",
+      },
+      signal,
+      cache: "no-store",
+    });
+    if (!res.ok) return undefined;
+    const text = (await res.text()).replace(/\s+/g, " ").trim();
+    if (!text || isBlockedOrShellText(text)) return undefined;
+    return trimExcerpt(text);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function decodeEntities(text: string): string {
@@ -259,18 +357,24 @@ export async function fetchPageExcerpt(
   if (!isSafePublicHttpUrl(href)) return undefined;
   if (externalSignal?.aborted) return undefined;
 
+  // Use GitHub's structured REST API for public profiles and repositories.
+  const githubText = await fetchGitHubPageText(href, externalSignal);
+  if (githubText) return trimExcerpt(githubText);
+
   const controller = new AbortController();
   const signal = externalSignal
     ? AbortSignal.any([controller.signal, externalSignal])
     : controller.signal;
   const timeout = setTimeout(() => controller.abort(), PAGE_TIMEOUT_MS);
 
+  let finalPublicUrl = href;
   try {
     let currentUrl = new URL(href);
     let response: PageResponse | undefined;
 
     for (let redirectCount = 0; redirectCount <= 3; redirectCount += 1) {
       if (!isSafePublicHttpUrl(currentUrl.toString())) return undefined;
+      finalPublicUrl = currentUrl.toString();
       const addresses = await resolvePublicAddresses(
         currentUrl.hostname.replace(/^\[|\]$/g, ""),
         signal,
@@ -291,17 +395,32 @@ export async function fetchPageExcerpt(
       currentUrl = new URL(location, currentUrl);
     }
 
-    if (!response || response.status < 200 || response.status >= 300) {
+    if (response && response.status >= 200 && response.status < 300) {
+      const html = response.body;
+      const metadata = extractPageMetadata(html);
+      const body = htmlToReadableText(html);
+      const combined = [metadata, body].filter(Boolean).join(" ").trim();
+      if (combined && !isBlockedOrShellText(combined)) {
+        return trimExcerpt(combined);
+      }
+      // Fall back to Jina Reader for JS-rendered SPAs/portfolios, but still keep
+      // any readable text or extracted meta/JSON-LD if Jina is unavailable.
+      const jina = await fetchViaJinaReader(finalPublicUrl, externalSignal);
+      if (jina) return jina;
+      if (combined) return trimExcerpt(combined);
+      if (metadata && metadata.length >= 25) return trimExcerpt(metadata);
       return undefined;
     }
-    const html = response.body;
 
-    const meta = metaDescription(html);
-    const body = htmlToReadableText(html);
-    const combined = [meta, body].filter(Boolean).join(" ");
-    if (!combined.trim()) return undefined;
-    return trimExcerpt(combined);
+    // If direct fetch was blocked (403/429/999/etc.), try Jina Reader once for public pages.
+    if (!externalSignal?.aborted && isSafePublicHttpUrl(finalPublicUrl)) {
+      return await fetchViaJinaReader(finalPublicUrl, externalSignal);
+    }
+    return undefined;
   } catch {
+    if (!externalSignal?.aborted && isSafePublicHttpUrl(finalPublicUrl)) {
+      return await fetchViaJinaReader(finalPublicUrl, externalSignal);
+    }
     return undefined;
   } finally {
     clearTimeout(timeout);

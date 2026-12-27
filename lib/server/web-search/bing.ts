@@ -128,6 +128,21 @@ export async function searchBing(
 
     const html = await response.text();
     const results = parseBingSearchHtml(html, maxResults);
+    // Bing sometimes returns a bot-tarpit SERP with unrelated homepages (HTTP 200).
+    // Discard the batch immediately if zero results share a meaningful query term.
+    const tokens = trimmed
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((t) => t.length >= 3);
+    if (tokens.length > 0 && results.length > 0) {
+      const anyMatch = results.some((r) => {
+        const text = `${r.title} ${r.snippet ?? ""} ${r.domain}`.toLowerCase();
+        return tokens.some((token) => text.includes(token));
+      });
+      if (!anyMatch) {
+        return { query: trimmed, results: [] };
+      }
+    }
     return { query: trimmed, results };
   } catch {
     return { query: trimmed, results: [] };

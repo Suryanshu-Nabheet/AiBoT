@@ -966,6 +966,36 @@ export function useChatSession({
         setTurnPhase("thinking");
       }
 
+      // If the model spent all tool rounds gathering evidence without emitting a
+      // final answer, run one synthesis turn with tools disabled instead of
+      // falsely reporting a dropped connection.
+      if (
+        !lastContent.trim() &&
+        supportsTools &&
+        loopMessages.some((m) => m.role === "tool") &&
+        !requestController.signal.aborted &&
+        isCurrentRequest()
+      ) {
+        supportsTools = false;
+        setTurnPhase("thinking");
+        const finalRes = await requestModelRound();
+        if (finalRes.ok) {
+          const finalRound = await streamAgentRound(
+            finalRes,
+            isOllama,
+            assistantId,
+            requestId,
+            accumulatedThinking,
+          );
+          if (!requestController.signal.aborted && isCurrentRequest()) {
+            accumulatedThinking = finalRound.thinking;
+            if (finalRound.content.trim()) {
+              lastContent = finalRound.content;
+            }
+          }
+        }
+      }
+
       if (!isCurrentRequest()) return;
 
       const hasFinalContent = lastContent.trim().length > 0;
