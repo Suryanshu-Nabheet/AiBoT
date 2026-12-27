@@ -30,7 +30,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useTranslation } from "@/hooks/use-translation";
 import { useModKey } from "@/hooks/use-mod-key";
-import { getModelSearchKeywords } from "@/lib/command-palette/catalog";
+import {
+  getModelSearchKeywords,
+  scoreCommandMatch,
+} from "@/lib/command-palette/catalog";
 import { BrandIcon } from "@/components/ui/brand-icon";
 import {
   ThinkingModeSwitch,
@@ -321,7 +324,12 @@ export function ModelSelector({
         sideOffset={8}
       >
         {showModelList ? (
-          <Command className="max-h-full min-h-0 rounded-none bg-popover">
+          <Command
+            className="max-h-full min-h-0 rounded-none bg-popover"
+            filter={(value, search, keywords) =>
+              scoreCommandMatch(value, search, keywords) / 100
+            }
+          >
             <CommandInput
               ref={modelSearchRef}
               placeholder={t("model.search")}

@@ -48,9 +48,6 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
       "reset",
       "conversation",
       "chat",
-      "prompt",
-      "ask",
-      "begin",
     ],
   },
   {
@@ -64,11 +61,8 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
       "mic",
       "microphone",
       "audio",
-      "listen",
       "dictate",
       "speech",
-      "call",
-      "hands-free",
     ],
   },
   {
@@ -81,17 +75,10 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
       "models",
       "switch model",
       "change model",
-      "choose model",
-      "select model",
-      "ai",
-      "llm",
-      "provider",
       "thinking",
       "reasoning",
       "web search",
       "search web",
-      "internet",
-      "options",
     ],
   },
   {
@@ -99,68 +86,19 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
     group: "actions",
     labelKey: "command.toggleSidebar",
     shortcutKey: "B",
-    keywords: [
-      "sidebar",
-      "menu",
-      "panel",
-      "drawer",
-      "history",
-      "chats",
-      "left",
-      "collapse",
-      "expand",
-      "hide",
-      "show",
-      "toggle",
-    ],
+    keywords: ["sidebar", "menu", "panel", "drawer", "collapse", "expand"],
   },
   {
     id: "theme-light",
     group: "appearance",
     labelKey: "command.theme.light",
-    keywords: [
-      "theme",
-      "themes",
-      "appearance",
-      "color",
-      "colour",
-      "mode",
-      "display",
-      "look",
-      "style",
-      "light",
-      "bright",
-      "day",
-      "white",
-      "sun",
-      "daytime",
-      "switch theme",
-      "change theme",
-    ],
+    keywords: ["theme", "appearance", "color", "light", "bright", "day", "sun"],
   },
   {
     id: "theme-dark",
     group: "appearance",
     labelKey: "command.theme.dark",
-    keywords: [
-      "theme",
-      "themes",
-      "appearance",
-      "color",
-      "colour",
-      "mode",
-      "display",
-      "look",
-      "style",
-      "dark",
-      "night",
-      "black",
-      "dim",
-      "moon",
-      "nighttime",
-      "switch theme",
-      "change theme",
-    ],
+    keywords: ["theme", "appearance", "color", "dark", "night", "dim", "moon"],
   },
   {
     id: "theme-system",
@@ -168,43 +106,20 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
     labelKey: "command.theme.system",
     keywords: [
       "theme",
-      "themes",
       "appearance",
       "color",
-      "colour",
-      "mode",
-      "display",
-      "look",
-      "style",
       "system",
       "auto",
       "automatic",
       "default",
       "device",
-      "os",
-      "match",
-      "computer",
-      "switch theme",
-      "change theme",
     ],
   },
   {
     id: "layout-direct",
     group: "layout",
     labelKey: "command.layout.direct",
-    keywords: [
-      "layout",
-      "view",
-      "mode",
-      "direct",
-      "single",
-      "normal",
-      "standard",
-      "simple",
-      "one model",
-      "solo",
-      "chat",
-    ],
+    keywords: ["layout", "direct", "single", "normal", "standard", "one model"],
   },
   {
     id: "layout-arena",
@@ -212,18 +127,12 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
     labelKey: "command.layout.arena",
     keywords: [
       "layout",
-      "view",
-      "mode",
       "arena",
       "compare",
       "side by side",
       "split",
       "dual",
       "two models",
-      "both",
-      "versus",
-      "vs",
-      "benchmark",
     ],
   },
   {
@@ -235,25 +144,19 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
       "settings",
       "preferences",
       "config",
-      "options",
       "general",
       "language",
       "english",
       "hindi",
-      "display language",
       "notifications",
       "alerts",
       "sound",
       "chime",
-      "audio",
       "privacy",
       "memory",
       "memories",
       "rules",
-      "about me",
       "personalization",
-      "theme",
-      "appearance",
     ],
   },
   {
@@ -264,16 +167,12 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
     keywords: [
       "settings",
       "preferences",
+      "model",
       "models",
       "model preferences",
-      "enable",
-      "disable",
-      "hide",
-      "show",
+      "enable model",
+      "disable model",
       "voice model",
-      "ai",
-      "llm",
-      "selector",
     ],
   },
   {
@@ -284,15 +183,10 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
     keywords: [
       "settings",
       "api",
-      "key",
+      "api key",
       "keys",
       "secret",
-      "secrets",
       "token",
-      "credentials",
-      "byok",
-      "connect",
-      "provider",
       "openai",
       "gpt",
       "chatgpt",
@@ -319,10 +213,6 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
       "private",
       "self-hosted",
       "localhost",
-      "computer",
-      "device",
-      "llm",
-      "open weights",
     ],
   },
   {
@@ -339,10 +229,88 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
       "author",
       "developer",
       "suryanshu",
-      "help",
     ],
   },
 ];
+
+function splitWords(value: string): string[] {
+  return value
+    .toLowerCase()
+    .split(/[\s\-_/()]+/)
+    .filter(Boolean);
+}
+
+/**
+ * Deterministic command search scorer.
+ * Avoids cmdk's loose subsequence matching that turns "light" into matches on
+ * unrelated items whose keywords happen to contain those letters out of order.
+ * Returns 0 for non-matches; higher numbers rank first.
+ */
+export function scoreCommandMatch(
+  label: string,
+  rawQuery: string,
+  keywords: string[] = [],
+): number {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return 1;
+
+  const normalizedLabel = label.trim().toLowerCase();
+  const labelWords = splitWords(normalizedLabel);
+  const normalizedKeywords = keywords
+    .map((k) => k.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (normalizedLabel === query) return 100;
+  if (normalizedLabel.startsWith(query)) return 90;
+  if (labelWords.some((word) => word === query)) return 85;
+  if (labelWords.some((word) => word.startsWith(query))) return 80;
+
+  if (normalizedKeywords.some((kw) => kw === query)) return 75;
+  if (normalizedKeywords.some((kw) => kw.startsWith(query))) return 65;
+
+  const queryWords = splitWords(query);
+  if (queryWords.length > 1) {
+    const allWords = [
+      ...labelWords,
+      ...normalizedKeywords.flatMap((kw) => splitWords(kw)),
+    ];
+    if (queryWords.every((qw) => allWords.some((w) => w.startsWith(qw)))) {
+      return 55;
+    }
+  }
+
+  if (query.length >= 2 && normalizedLabel.includes(query)) return 45;
+  if (
+    query.length >= 3 &&
+    normalizedKeywords.some((kw) => kw.includes(query))
+  ) {
+    return 30;
+  }
+
+  return 0;
+}
+
+/**
+ * Filter and rank command entries deterministically, giving quick actions a
+ * slight nudge over settings pages when both match the query equally well
+ * (e.g. "model" surfaces "Select Model" above "Model Preferences").
+ */
+export function rankCommandEntries(
+  entries: CommandPaletteEntry[],
+  rawQuery: string,
+  getLabel: (entry: CommandPaletteEntry) => string,
+): CommandPaletteEntry[] {
+  if (!rawQuery.trim()) return entries;
+  return entries
+    .map((entry, index) => {
+      const base = scoreCommandMatch(getLabel(entry), rawQuery, entry.keywords);
+      const boost = base > 0 && entry.group === "actions" ? 6 : 0;
+      return { entry, index, score: base + boost };
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((item) => item.entry);
+}
 
 const PROVIDER_SEARCH_ALIASES: Record<string, string[]> = {
   platform: ["platform", "hosted", "default", "free"],

@@ -7,7 +7,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { requestNewChat } from "@/lib/chat/new-chat-session";
 import { useTheme } from "@/components/theme-provider";
@@ -46,6 +46,8 @@ import { useTranslation } from "@/hooks/use-translation";
 import { useModKey } from "@/hooks/use-mod-key";
 import {
   COMMAND_PALETTE_ENTRIES,
+  rankCommandEntries,
+  scoreCommandMatch,
   type CommandActionId,
   type CommandGroupId,
   type CommandPaletteEntry,
@@ -93,6 +95,8 @@ const GROUP_ORDER: CommandGroupId[] = [
 
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [selectedValue, setSelectedValue] = useState("");
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useTranslation();
@@ -104,6 +108,7 @@ export function CommandPalette() {
   const { theme, setTheme } = useTheme();
 
   const isChatRoute = pathname === "/" || pathname?.startsWith("/chat/");
+  const isSearching = search.trim().length > 0;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -124,20 +129,71 @@ export function CommandPalette() {
       window.removeEventListener("open-command-palette", openPalette);
   }, []);
 
+  useEffect(() => {
+    if (!open) {
+      setSearch("");
+      setSelectedValue("");
+    }
+  }, [open]);
+
   const recentChats = useMemo(() => {
     const unique = [...new Map(executions.map((e) => [e.id, e])).values()];
     return unique.slice(0, HISTORY_LIMIT);
   }, [executions]);
 
-  const groupedEntries = useMemo(() => {
-    const visible = COMMAND_PALETTE_ENTRIES.filter(
-      (entry) => entry.id !== "select-model" || isChatRoute,
+  const visibleEntries = useMemo(
+    () =>
+      COMMAND_PALETTE_ENTRIES.filter(
+        (entry) => entry.id !== "select-model" || isChatRoute,
+      ),
+    [isChatRoute],
+  );
+
+  const groupedEntries = useMemo(
+    () =>
+      GROUP_ORDER.map((group) => ({
+        id: group,
+        entries: visibleEntries.filter((entry) => entry.group === group),
+      })).filter((group) => group.entries.length > 0),
+    [visibleEntries],
+  );
+
+  const rankedEntries = useMemo(() => {
+    if (!isSearching) return [];
+    return rankCommandEntries(visibleEntries, search, (entry) =>
+      t(entry.labelKey),
     );
-    return GROUP_ORDER.map((group) => ({
-      id: group,
-      entries: visible.filter((entry) => entry.group === group),
-    })).filter((group) => group.entries.length > 0);
-  }, [isChatRoute]);
+  }, [isSearching, visibleEntries, search, t]);
+
+  const matchedChats = useMemo(() => {
+    if (!isSearching) return recentChats;
+    return recentChats
+      .map((chat, index) => ({
+        chat,
+        index,
+        score: scoreCommandMatch(chat.title, search),
+      }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .map((item) => item.chat);
+  }, [isSearching, recentChats, search]);
+
+  const firstVisibleValue = useMemo(() => {
+    if (isSearching) {
+      if (rankedEntries.length > 0) return rankedEntries[0].id;
+      if (matchedChats.length > 0) return `chat:${matchedChats[0].id}`;
+      return "";
+    }
+    if (groupedEntries.length > 0) return groupedEntries[0].entries[0].id;
+    if (recentChats.length > 0) return `chat:${recentChats[0].id}`;
+    return "";
+  }, [isSearching, rankedEntries, matchedChats, groupedEntries, recentChats]);
+
+  useEffect(() => {
+    if (open) {
+      setSelectedValue(firstVisibleValue);
+    }
+  }, [open, search, firstVisibleValue]);
 
   const run = (action: () => void) => {
     setOpen(false);
@@ -227,6 +283,31 @@ export function CommandPalette() {
     }
   };
 
+  const renderCommandItem = (entry: CommandPaletteEntry) => {
+    const Icon = ENTRY_ICONS[entry.id];
+    const label = t(entry.labelKey);
+    const active = isActiveEntry(entry.id);
+    return (
+      <CommandItem
+        key={entry.id}
+        value={entry.id}
+        onSelect={() => executeEntry(entry)}
+      >
+        <Icon />
+        <span className="truncate">{label}</span>
+        {active ? (
+          <Check className="ml-auto text-primary" aria-label="Active" />
+        ) : entry.shortcutKey ? (
+          <CommandShortcut>{formatShortcut(entry.shortcutKey)}</CommandShortcut>
+        ) : null}
+      </CommandItem>
+    );
+  };
+
+  const hasResults = isSearching
+    ? rankedEntries.length > 0 || matchedChats.length > 0
+    : groupedEntries.length > 0 || recentChats.length > 0;
+
   return (
     <CommandDialog
       open={open}
@@ -234,61 +315,74 @@ export function CommandPalette() {
       title={t("command.title")}
       description={t("command.description")}
     >
-      <Command className="**:data-[selected=true]:bg-muted **:data-selected:bg-transparent [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-item]]:px-2 [&_[cmdk-item]_svg]:h-4 [&_[cmdk-item]_svg]:w-4">
-        <CommandInput placeholder={t("command.placeholder")} />
+      <Command
+        shouldFilter={false}
+        value={selectedValue}
+        onValueChange={setSelectedValue}
+        loop
+        className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-item]]:px-2 [&_[cmdk-item]_svg]:h-4 [&_[cmdk-item]_svg]:w-4"
+      >
+        <CommandInput
+          value={search}
+          onValueChange={setSearch}
+          placeholder={t("command.placeholder")}
+        />
         <CommandList>
-          <CommandEmpty>{t("command.empty")}</CommandEmpty>
+          {!hasResults && <CommandEmpty>{t("command.empty")}</CommandEmpty>}
 
-          {groupedEntries.map((group, groupIndex) => (
-            <div key={group.id}>
-              {groupIndex > 0 && <CommandSeparator />}
-              <CommandGroup heading={t(GROUP_HEADINGS[group.id])}>
-                {group.entries.map((entry) => {
-                  const Icon = ENTRY_ICONS[entry.id];
-                  const label = t(entry.labelKey);
-                  const active = isActiveEntry(entry.id);
-                  return (
-                    <CommandItem
-                      key={entry.id}
-                      value={`${label} ${entry.id}`}
-                      keywords={entry.keywords}
-                      onSelect={() => executeEntry(entry)}
-                    >
-                      <Icon />
-                      <span className="truncate">{label}</span>
-                      {active ? (
-                        <Check
-                          className="ml-auto text-primary"
-                          aria-label="Active"
-                        />
-                      ) : entry.shortcutKey ? (
-                        <CommandShortcut>
-                          {formatShortcut(entry.shortcutKey)}
-                        </CommandShortcut>
-                      ) : null}
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            </div>
-          ))}
-
-          {recentChats.length > 0 && (
+          {isSearching ? (
             <>
-              <CommandSeparator />
-              <CommandGroup heading={t("command.group.history")}>
-                {recentChats.map((chat) => (
-                  <CommandItem
-                    key={chat.id}
-                    value={chat.title}
-                    keywords={[chat.id]}
-                    onSelect={() => openChat(chat.id, chat.mode)}
-                  >
-                    <MessageSquare />
-                    <span className="truncate">{chat.title}</span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
+              {rankedEntries.length > 0 && (
+                <CommandGroup heading={t("command.group.actions")}>
+                  {rankedEntries.map(renderCommandItem)}
+                </CommandGroup>
+              )}
+              {rankedEntries.length > 0 && matchedChats.length > 0 && (
+                <CommandSeparator />
+              )}
+              {matchedChats.length > 0 && (
+                <CommandGroup heading={t("command.group.history")}>
+                  {matchedChats.map((chat) => (
+                    <CommandItem
+                      key={chat.id}
+                      value={`chat:${chat.id}`}
+                      onSelect={() => openChat(chat.id, chat.mode)}
+                    >
+                      <MessageSquare />
+                      <span className="truncate">{chat.title}</span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
+            </>
+          ) : (
+            <>
+              {groupedEntries.map((group, groupIndex) => (
+                <Fragment key={group.id}>
+                  {groupIndex > 0 && <CommandSeparator />}
+                  <CommandGroup heading={t(GROUP_HEADINGS[group.id])}>
+                    {group.entries.map(renderCommandItem)}
+                  </CommandGroup>
+                </Fragment>
+              ))}
+
+              {recentChats.length > 0 && (
+                <>
+                  <CommandSeparator />
+                  <CommandGroup heading={t("command.group.history")}>
+                    {recentChats.map((chat) => (
+                      <CommandItem
+                        key={chat.id}
+                        value={`chat:${chat.id}`}
+                        onSelect={() => openChat(chat.id, chat.mode)}
+                      >
+                        <MessageSquare />
+                        <span className="truncate">{chat.title}</span>
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </>
+              )}
             </>
           )}
         </CommandList>
