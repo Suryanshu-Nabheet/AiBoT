@@ -115,4 +115,23 @@ describe("buildSharedChatContext", () => {
     const context = buildSharedChatContext("what is WebRTC", [unrelatedChat]);
     expect(context).toBeNull();
   });
+
+  it("never pulls other chats or long documents on greetings like 'hi'", () => {
+    const novelChat = conversation("novel", "review my novel written by me", [
+      {
+        role: Role.User,
+        content:
+          "My name is Kabir and I work in a hospital in Mumbai. " +
+          "In the final months of 2009, the call came while Kabir was standing at the sink with soap on his hands. " +
+          "He had just finished a difficult operation. The work had gone well, the patient was stable, and the room had begun to loosen around him. ".repeat(
+            3,
+          ),
+      },
+    ]);
+    expect(buildSharedChatContext("hi", [novelChat])).toBeNull();
+    expect(buildSharedChatContext("hello!", [novelChat])).toBeNull();
+    expect(buildSharedChatContext("thanks", [novelChat])).toBeNull();
+    // Long document containing 'my name is' should also not leak on unrelated queries.
+    expect(buildSharedChatContext("what is WebRTC", [novelChat])).toBeNull();
+  });
 });
