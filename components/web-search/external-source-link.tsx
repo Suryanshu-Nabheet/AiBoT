@@ -15,7 +15,7 @@ type ExternalSourceLinkProps = {
   className?: string;
 };
 
-/** A single safe, branded link treatment shared by answers and search sources. */
+/** A single safe, minimal branded link treatment shared by answers and search sources. */
 export function ExternalSourceLink({
   href,
   children,
@@ -27,7 +27,13 @@ export function ExternalSourceLink({
   if (!url) return null;
 
   const domain = source?.domain || domainFromUrl(url);
-  const label = getLinkLabel(children, source?.title, url, domain);
+  const fullLabel = getLinkLabel(children, source?.title, url, domain);
+  const labelText = typeof fullLabel === "string" ? fullLabel : "";
+  const isLongCitation =
+    labelText.length > 28 ||
+    (Boolean(source?.title) && labelText === source?.title);
+  const compactInline = variant === "inline" && isLongCitation;
+  const displayLabel = compactInline ? domain : fullLabel;
   const row = variant === "row";
 
   return (
@@ -36,29 +42,34 @@ export function ExternalSourceLink({
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      title={`${label} · ${domain}`}
-      aria-label={`${label} (${domain}), opens in a new tab`}
+      title={
+        labelText && labelText !== domain ? `${labelText} · ${domain}` : domain
+      }
+      aria-label={`${labelText || domain} (${domain}), opens in a new tab`}
       className={cn(
         row
-          ? "group flex min-w-0 items-center gap-2.5 rounded-md py-1.5 transition-colors hover:bg-muted/35"
-          : "my-0.5 inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-border/60 bg-muted/35 px-2 py-1 align-baseline text-sm text-foreground no-underline transition-colors hover:bg-muted/70",
+          ? "group flex min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1.5 not-italic no-underline transition-colors hover:bg-muted/40"
+          : "mx-0.5 inline-flex h-[22px] max-w-full min-w-0 items-center gap-1 rounded-full border border-border/55 bg-muted/40 px-2 align-middle text-[11.5px] font-medium not-italic leading-none text-foreground/85 no-underline transition-colors hover:border-border hover:bg-muted/80 hover:text-foreground",
         className,
       )}
     >
       <WebSearchBrandMark
         brand={source?.brand ?? brandFromDomain(domain)}
         domain={domain}
-        className={cn("size-4", row && "size-[18px] ring-1 ring-border/25")}
+        className={cn(
+          "shrink-0",
+          row ? "size-[18px] ring-1 ring-border/25" : "size-3.5 ring-0",
+        )}
       />
       <span
         className={cn(
           "min-w-0 truncate",
           row
             ? "flex-1 text-[13px] font-medium text-foreground/90 group-hover:text-foreground"
-            : "max-w-[24rem] text-foreground",
+            : "max-w-[14rem] text-foreground/90",
         )}
       >
-        {label}
+        {displayLabel}
       </span>
       {row ? (
         <span className="hidden max-w-[38%] shrink-0 truncate text-[11px] text-muted-foreground sm:block">
@@ -66,18 +77,18 @@ export function ExternalSourceLink({
         </span>
       ) : (
         <>
-          {label !== domain ? (
+          {!compactInline && displayLabel !== domain ? (
             <>
-              <span className="shrink-0 text-muted-foreground/70" aria-hidden>
+              <span className="shrink-0 text-muted-foreground/60" aria-hidden>
                 ·
               </span>
-              <span className="max-w-[9rem] shrink-0 truncate text-xs text-muted-foreground">
+              <span className="max-w-[8rem] shrink-0 truncate text-[11px] font-normal text-muted-foreground">
                 {domain}
               </span>
             </>
           ) : null}
           <ArrowUpRight
-            className="size-3.5 shrink-0 text-muted-foreground"
+            className="size-2.5 shrink-0 text-muted-foreground/75"
             aria-hidden
           />
         </>

@@ -90,9 +90,9 @@ export function MetricsBlock({
         return (
           <div
             key={idx}
-            className="rounded-xl border border-border/70 bg-card px-3.5 py-3 shadow-xs"
+            className="rounded-xl border border-border/50 bg-transparent px-4 py-3"
           >
-            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/85">
               {item.label}
             </p>
             <p className="mt-1 text-xl font-semibold tracking-tight text-foreground tabular-nums">
@@ -105,8 +105,9 @@ export function MetricsBlock({
                     className={cn(
                       "inline-flex items-center gap-0.5 font-medium tabular-nums",
                       item.trend === "up" &&
-                        "text-emerald-600 dark:text-emerald-400",
-                      item.trend === "down" && "text-red-600 dark:text-red-400",
+                        "text-emerald-700 dark:text-emerald-400/90",
+                      item.trend === "down" &&
+                        "text-red-700 dark:text-red-400/90",
                       (!item.trend || item.trend === "flat") &&
                         "text-muted-foreground",
                     )}

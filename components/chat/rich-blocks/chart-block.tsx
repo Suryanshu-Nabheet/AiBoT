@@ -42,12 +42,12 @@ type ChartSpec = {
 };
 
 const PALETTE = [
+  "#52525b",
   "#2563eb",
-  "#10b981",
-  "#f59e0b",
-  "#8b5cf6",
-  "#ef4444",
-  "#06b6d4",
+  "#0f766e",
+  "#64748b",
+  "#a16207",
+  "#6d28d9",
 ];
 
 function parseChartSpec(raw: string): ChartSpec | null {
@@ -161,16 +161,16 @@ export function ChartBlock({
   return (
     <div
       data-testid="rich-chart-block"
-      className="my-4 overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs"
+      className="my-4 overflow-hidden rounded-xl border border-border/50 bg-transparent"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/60 bg-muted/25 px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/40 px-4 py-3">
         <div className="min-w-0">
           {spec.title ? (
-            <h4 className="text-[13.5px] font-semibold text-foreground">
+            <h4 className="text-[13.5px] font-medium text-foreground">
               {spec.title}
             </h4>
           ) : (
-            <h4 className="text-[13px] font-semibold text-foreground">Chart</h4>
+            <h4 className="text-[13px] font-medium text-foreground">Chart</h4>
           )}
           {spec.subtitle ? (
             <p className="mt-0.5 text-xs text-muted-foreground">
@@ -179,7 +179,7 @@ export function ChartBlock({
           ) : null}
         </div>
         <div className="flex items-center gap-1.5">
-          <div className="inline-flex rounded-lg border border-border/60 bg-background/80 p-0.5">
+          <div className="inline-flex rounded-lg border border-border/50 bg-muted/25 p-0.5">
             {switchableTypes.map((type) => (
               <button
                 key={type}

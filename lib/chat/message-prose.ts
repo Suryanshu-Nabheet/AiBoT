@@ -39,12 +39,9 @@ export const thinkingMarkdownClass = cn(
 
 export const markdownOverflowClass = cn(
   "w-full max-w-full overflow-x-auto scrollbar-thin",
-  "[&_*]:max-w-full",
-  "[&_table]:w-full [&_table]:table-auto [&_table]:border-collapse",
-  "[&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:bg-muted/50 [&_th]:break-words [&_th]:text-xs",
-  "[&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1.5 [&_td]:break-words [&_td]:text-sm",
   "[&_pre]:overflow-x-auto [&_pre]:max-w-full",
   "[&_code]:text-xs [&_code]:break-words [&_code]:overflow-wrap-anywhere",
   "[&_p]:break-words [&_li]:break-words",
   "[&_h1]:break-words [&_h2]:break-words [&_h3]:break-words",
+  "[&_em]:has-[a[data-source-link]]:not-italic",
 );

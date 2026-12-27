@@ -219,17 +219,17 @@ export function RichCodeBlock({
     : code;
 
   return (
-    <div className="my-3.5 overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs">
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/40 px-3 py-1.5 text-xs">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-mono text-[11.5px] font-medium text-foreground/85">
+    <div className="my-3.5 overflow-hidden rounded-xl border border-border/50 bg-transparent">
+      <div className="flex items-center justify-between gap-2 border-b border-border/40 bg-muted/20 px-3.5 py-2 text-xs">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="font-mono text-[11.5px] font-medium text-foreground/80">
             {normalizedLang || "text"}
           </span>
-          <span className="hidden text-[11px] tabular-nums text-muted-foreground sm:inline">
+          <span className="hidden text-[11px] tabular-nums text-muted-foreground/80 sm:inline">
             {lines.length} {lines.length === 1 ? "line" : "lines"}
           </span>
           {canPreview && (
-            <div className="ml-1 inline-flex rounded-md border border-border/60 bg-background/70 p-0.5">
+            <div className="ml-1 inline-flex rounded-lg border border-border/50 bg-background/60 p-0.5">
               <button
                 type="button"
                 onClick={() => setMode("code")}

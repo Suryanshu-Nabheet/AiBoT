@@ -152,8 +152,8 @@ export function InteractiveTable({ children }: { children: ReactNode }) {
 
   if (parsed.headers.length === 0) {
     return (
-      <div className="my-4 overflow-x-auto rounded-xl border border-border/70 bg-card">
-        <table className="w-full border-collapse text-sm">{children}</table>
+      <div className="my-4 overflow-x-auto rounded-xl border border-border/50 bg-transparent">
+        <table className="m-0 w-full border-collapse text-sm">{children}</table>
       </div>
     );
   }
@@ -163,24 +163,24 @@ export function InteractiveTable({ children }: { children: ReactNode }) {
   return (
     <div
       data-testid="interactive-table"
-      className="my-4 overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs"
+      className="my-4 overflow-hidden rounded-xl border border-border/50 bg-transparent"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-3 py-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex items-center justify-between gap-3 border-b border-border/40 px-3.5 py-2">
+        <div className="flex min-w-0 items-center gap-2.5">
           {showSearch ? (
-            <div className="relative flex min-w-0 max-w-[220px] flex-1 items-center">
-              <Search className="pointer-events-none absolute left-2 size-3 text-muted-foreground" />
+            <div className="relative flex w-44 max-w-[48vw] items-center sm:w-52">
+              <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground/70" />
               <input
                 type="text"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Filter rows…"
                 aria-label="Filter table rows"
-                className="h-7 w-full rounded-md border border-border/60 bg-background/80 pl-6.5 pr-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-border"
+                className="h-7 w-full rounded-lg border border-transparent bg-muted/45 pl-8 pr-2.5 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground/65 hover:bg-muted/65 focus:border-border/70 focus:bg-background"
               />
             </div>
           ) : null}
-          <span className="text-[11px] tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground/80">
             {visibleRows.length} {visibleRows.length === 1 ? "row" : "rows"}
           </span>
         </div>
@@ -190,7 +190,7 @@ export function InteractiveTable({ children }: { children: ReactNode }) {
             variant="ghost"
             size="icon"
             onClick={handleDownload}
-            className="size-7 rounded-md text-muted-foreground hover:text-foreground"
+            className="size-7 rounded-lg text-muted-foreground/80 hover:bg-muted/60 hover:text-foreground"
             title="Download CSV"
             aria-label="Download table CSV"
           >
@@ -201,12 +201,12 @@ export function InteractiveTable({ children }: { children: ReactNode }) {
             variant="ghost"
             size="icon"
             onClick={handleCopy}
-            className="size-7 rounded-md text-muted-foreground hover:text-foreground"
+            className="size-7 rounded-lg text-muted-foreground/80 hover:bg-muted/60 hover:text-foreground"
             title={copied ? "Copied!" : "Copy table"}
             aria-label="Copy table"
           >
             {copied ? (
-              <Check className="size-3.5 text-emerald-500" />
+              <Check className="size-3.5 text-foreground" />
             ) : (
               <Copy className="size-3.5" />
             )}
@@ -215,28 +215,28 @@ export function InteractiveTable({ children }: { children: ReactNode }) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-xs sm:text-[13px]">
-          <thead className="bg-muted/45">
-            <tr>
+        <table className="m-0 w-full border-collapse text-left text-[13px] leading-relaxed">
+          <thead>
+            <tr className="border-b border-border/50">
               {parsed.headers.map((header, col) => {
                 const activeSort = sort?.col === col ? sort.dir : null;
                 return (
                   <th
                     key={col}
-                    className="border-b border-border/60 px-3 py-2 font-semibold text-foreground"
+                    className="whitespace-nowrap px-4 py-2.5 text-left text-[12px] font-medium text-muted-foreground"
                   >
                     <button
                       type="button"
                       onClick={() => toggleSort(col)}
-                      className="inline-flex items-center gap-1 text-left transition-colors hover:text-primary"
+                      className="group inline-flex items-center gap-1.5 text-left transition-colors hover:text-foreground"
                     >
                       <span>{header}</span>
                       {activeSort === "asc" ? (
-                        <ArrowUp className="size-3 shrink-0 text-primary" />
+                        <ArrowUp className="size-3 shrink-0 text-foreground" />
                       ) : activeSort === "desc" ? (
-                        <ArrowDown className="size-3 shrink-0 text-primary" />
+                        <ArrowDown className="size-3 shrink-0 text-foreground" />
                       ) : (
-                        <ArrowUpDown className="size-3 shrink-0 opacity-40" />
+                        <ArrowUpDown className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-60" />
                       )}
                     </button>
                   </th>
@@ -244,12 +244,12 @@ export function InteractiveTable({ children }: { children: ReactNode }) {
               })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-border/45">
+          <tbody>
             {visibleRows.length === 0 ? (
               <tr>
                 <td
                   colSpan={parsed.headers.length}
-                  className="px-3 py-4 text-center text-xs text-muted-foreground"
+                  className="px-4 py-6 text-center text-xs text-muted-foreground"
                 >
                   No matching rows.
                 </td>
@@ -259,14 +259,18 @@ export function InteractiveTable({ children }: { children: ReactNode }) {
                 <tr
                   key={rowIdx}
                   className={cn(
-                    "transition-colors hover:bg-muted/35",
-                    rowIdx % 2 === 1 && "bg-muted/[0.12]",
+                    "transition-colors hover:bg-muted/25",
+                    rowIdx < visibleRows.length - 1 &&
+                      "border-b border-border/35",
                   )}
                 >
                   {row.cells.map((cell, cellIdx) => (
                     <td
                       key={cellIdx}
-                      className="px-3 py-2 align-top text-foreground/90"
+                      className={cn(
+                        "px-4 py-2.5 align-top text-foreground/90",
+                        cellIdx === 0 && "font-medium text-foreground",
+                      )}
                     >
                       {cell}
                     </td>

@@ -31,37 +31,34 @@ const CALLOUT_STYLES: Record<
   note: {
     label: "Note",
     Icon: Info,
-    container:
-      "border-blue-500/25 bg-blue-500/[0.06] dark:border-blue-400/25 dark:bg-blue-400/[0.08]",
-    accent: "text-blue-600 dark:text-blue-400",
+    container: "border-border/60 bg-muted/25",
+    accent: "text-foreground/80",
   },
   tip: {
     label: "Tip",
     Icon: Lightbulb,
-    container:
-      "border-emerald-500/25 bg-emerald-500/[0.06] dark:border-emerald-400/25 dark:bg-emerald-400/[0.08]",
-    accent: "text-emerald-600 dark:text-emerald-400",
+    container: "border-border/60 bg-muted/25",
+    accent: "text-foreground/80",
   },
   important: {
     label: "Important",
     Icon: Sparkles,
-    container:
-      "border-violet-500/25 bg-violet-500/[0.06] dark:border-violet-400/25 dark:bg-violet-400/[0.08]",
-    accent: "text-violet-600 dark:text-violet-400",
+    container: "border-border/70 bg-muted/35",
+    accent: "text-foreground",
   },
   warning: {
     label: "Warning",
     Icon: AlertTriangle,
     container:
-      "border-amber-500/30 bg-amber-500/[0.08] dark:border-amber-400/30 dark:bg-amber-400/[0.09]",
-    accent: "text-amber-700 dark:text-amber-400",
+      "border-amber-500/25 bg-amber-500/[0.04] dark:border-amber-400/20 dark:bg-amber-400/[0.05]",
+    accent: "text-amber-700 dark:text-amber-300",
   },
   caution: {
     label: "Caution",
     Icon: OctagonAlert,
     container:
-      "border-red-500/25 bg-red-500/[0.06] dark:border-red-400/30 dark:bg-red-400/[0.09]",
-    accent: "text-red-600 dark:text-red-400",
+      "border-red-500/25 bg-red-500/[0.04] dark:border-red-400/20 dark:bg-red-400/[0.05]",
+    accent: "text-red-700 dark:text-red-300",
   },
 };
 

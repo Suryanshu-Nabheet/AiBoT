@@ -80,11 +80,11 @@ export function QuizBlock({
   return (
     <div
       data-testid="rich-quiz-block"
-      className="my-4 overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs"
+      className="my-4 overflow-hidden rounded-xl border border-border/50 bg-transparent"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 px-4 py-3">
         <div>
-          <h4 className="text-[13.5px] font-semibold text-foreground">
+          <h4 className="text-[13.5px] font-medium text-foreground">
             {spec.title ?? "Quick Check"}
           </h4>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -106,9 +106,9 @@ export function QuizBlock({
           </Button>
         )}
       </div>
-      <div className="h-1 w-full bg-muted/50">
+      <div className="h-[2px] w-full bg-border/35">
         <div
-          className="h-full bg-primary transition-all duration-300"
+          className="h-full bg-foreground/75 transition-all duration-300"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -245,19 +245,19 @@ export function StepsBlock({
   return (
     <div
       data-testid="rich-steps-block"
-      className="my-4 overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs"
+      className="my-4 overflow-hidden rounded-xl border border-border/50 bg-transparent"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-4 py-2.5">
-        <h4 className="text-[13.5px] font-semibold text-foreground">
+      <div className="flex items-center justify-between gap-2 border-b border-border/40 px-4 py-2.5">
+        <h4 className="text-[13.5px] font-medium text-foreground">
           {spec.title ?? "Action Plan"}
         </h4>
         <span className="text-xs tabular-nums text-muted-foreground">
           {doneCount}/{spec.steps.length} done
         </span>
       </div>
-      <div className="h-1 w-full bg-muted/50">
+      <div className="h-[2px] w-full bg-border/35">
         <div
-          className="h-full bg-emerald-500 transition-all duration-300"
+          className="h-full bg-foreground/75 transition-all duration-300"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -275,10 +275,10 @@ export function StepsBlock({
               >
                 <span
                   className={cn(
-                    "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold transition-colors",
+                    "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium transition-colors",
                     done
-                      ? "border-emerald-500 bg-emerald-500 text-white"
-                      : "border-border text-muted-foreground",
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border/70 text-muted-foreground",
                   )}
                 >
                   {done ? (
