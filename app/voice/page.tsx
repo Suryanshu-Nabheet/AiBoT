@@ -81,15 +81,11 @@ export default function VoicePage() {
   });
 
   const synthRef = useRef<SpeechSynthesis | null>(null);
-  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
-  const ttsObjectUrlRef = useRef<string | null>(null);
-  const ttsAbortRef = useRef<AbortController | null>(null);
   const speechTokenRef = useRef(0);
+  const pauseTimerRef = useRef<number | null>(null);
   const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioLevelRef = useRef(0);
   const rafRef = useRef<number | null>(null);
@@ -208,16 +204,9 @@ export default function VoicePage() {
 
   const stopSpeechPlayback = useCallback(() => {
     speechTokenRef.current += 1;
-    ttsAbortRef.current?.abort();
-    ttsAbortRef.current = null;
-    if (ttsAudioRef.current) {
-      ttsAudioRef.current.pause();
-      ttsAudioRef.current.src = "";
-      ttsAudioRef.current = null;
-    }
-    if (ttsObjectUrlRef.current) {
-      URL.revokeObjectURL(ttsObjectUrlRef.current);
-      ttsObjectUrlRef.current = null;
+    if (pauseTimerRef.current !== null) {
+      window.clearTimeout(pauseTimerRef.current);
+      pauseTimerRef.current = null;
     }
     activeUtteranceRef.current = null;
     synthRef.current?.cancel();
@@ -234,23 +223,23 @@ export default function VoicePage() {
       } catch {
         // Ignore cleanup errors.
       }
-      if (
-        mediaRecorderRef.current &&
-        mediaRecorderRef.current.state !== "inactive"
-      ) {
-        mediaRecorderRef.current.stop();
-      }
       stopSpeechPlayback();
     };
   }, [stopSpeechPlayback]);
 
-  const speakWithBrowserVoice = useCallback(
-    (cleanText: string, token: number) => {
+  // Zero-API-key Indian Jarvis-style speech playback using chunked local voices
+  // with calm pacing and natural breathing pauses between sentences.
+  const speakResponse = useCallback(
+    (text: string) => {
+      stopSpeechPlayback();
       const synth = synthRef.current;
       if (!synth) return;
 
+      const cleanText = cleanVoiceSpeechText(text);
       const chunks = splitIntoSpokenSentences(cleanText);
       if (chunks.length === 0) return;
+
+      const token = speechTokenRef.current;
 
       const playQueue = () => {
         if (speechTokenRef.current !== token) return;
@@ -266,10 +255,10 @@ export default function VoicePage() {
           }
           const utterance = new SpeechSynthesisUtterance(chunks[index]);
           utterance.lang =
-            chosen?.lang || (locale === "hi" ? "hi-IN" : "en-GB");
-          // Calm, poised, warm Jarvis-like pacing rather than rushed default TTS.
-          utterance.rate = locale === "hi" ? 0.98 : 0.96;
-          utterance.pitch = locale === "hi" ? 1.0 : 0.94;
+            chosen?.lang || (locale === "hi" ? "hi-IN" : "en-IN");
+          // Calm, poised, warm Indian-Jarvis pacing rather than rushed robotic TTS.
+          utterance.rate = locale === "hi" ? 0.96 : 0.94;
+          utterance.pitch = locale === "hi" ? 0.98 : 0.92;
           if (chosen) utterance.voice = chosen;
 
           activeUtteranceRef.current = utterance;
@@ -279,7 +268,16 @@ export default function VoicePage() {
           utterance.onend = () => {
             if (speechTokenRef.current !== token) return;
             index += 1;
-            playNext();
+            if (index >= chunks.length) {
+              activeUtteranceRef.current = null;
+              setIsSpeaking(false);
+              return;
+            }
+            // Brief natural breathing pause between sentence chunks.
+            pauseTimerRef.current = window.setTimeout(() => {
+              pauseTimerRef.current = null;
+              playNext();
+            }, 120);
           };
           utterance.onerror = () => {
             if (speechTokenRef.current !== token) return;
@@ -303,102 +301,7 @@ export default function VoicePage() {
         playQueue();
       }
     },
-    [locale],
-  );
-
-  const speakResponse = useCallback(
-    async (text: string) => {
-      stopSpeechPlayback();
-      const token = speechTokenRef.current;
-      const cleanText = cleanVoiceSpeechText(text);
-      if (!cleanText) return;
-
-      const openaiKey = apiKeys.openai?.trim();
-      if (openaiKey) {
-        const controller = new AbortController();
-        ttsAbortRef.current = controller;
-        try {
-          const res = await fetch("/api/tts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: cleanText, locale, openaiKey }),
-            signal: controller.signal,
-          });
-          if (speechTokenRef.current !== token) return;
-          if (res.ok) {
-            const blob = await res.blob();
-            if (speechTokenRef.current !== token) return;
-            const url = URL.createObjectURL(blob);
-            ttsObjectUrlRef.current = url;
-            const audio = new Audio(url);
-            audio.crossOrigin = "anonymous";
-            ttsAudioRef.current = audio;
-
-            // Feed real output audio waveform into the cloud orb.
-            try {
-              const AudioCtx =
-                window.AudioContext ||
-                (
-                  window as Window & {
-                    webkitAudioContext?: typeof AudioContext;
-                  }
-                ).webkitAudioContext;
-              if (AudioCtx) {
-                const ctx = new AudioCtx();
-                const src = ctx.createMediaElementSource(audio);
-                const analyser = ctx.createAnalyser();
-                analyser.fftSize = 256;
-                analyser.smoothingTimeConstant = 0.72;
-                src.connect(analyser);
-                analyser.connect(ctx.destination);
-                audioContextRef.current = ctx;
-
-                const buffer = new Uint8Array(analyser.frequencyBinCount);
-                const tick = () => {
-                  if (speechTokenRef.current !== token) return;
-                  analyser.getByteFrequencyData(buffer);
-                  let sum = 0;
-                  for (let i = 0; i < buffer.length; i += 1) {
-                    sum += buffer[i] ?? 0;
-                  }
-                  const avg = sum / buffer.length / 255;
-                  audioLevelRef.current = Math.min(1, avg * 3.0);
-                  rafRef.current = window.requestAnimationFrame(tick);
-                };
-                rafRef.current = window.requestAnimationFrame(tick);
-              }
-            } catch {
-              // Playback still works cleanly without waveform metering.
-            }
-
-            audio.onplay = () => {
-              if (speechTokenRef.current === token) setIsSpeaking(true);
-            };
-            audio.onended = () => {
-              if (speechTokenRef.current === token) stopSpeechPlayback();
-            };
-            audio.onerror = () => {
-              if (speechTokenRef.current === token) {
-                stopSpeechPlayback();
-                speakWithBrowserVoice(cleanText, token);
-              }
-            };
-            await audio.play();
-            return;
-          }
-        } catch (err) {
-          if (err instanceof DOMException && err.name === "AbortError") return;
-          // Fall through cleanly to local browser voice.
-        } finally {
-          if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
-        }
-      }
-
-      if (speechTokenRef.current === token) {
-        speakWithBrowserVoice(cleanText, token);
-      }
-    },
-    [apiKeys.openai, locale, speakWithBrowserVoice, stopSpeechPlayback],
+    [locale, stopSpeechPlayback],
   );
 
   const processUserMessage = useCallback(
@@ -504,7 +407,7 @@ export default function VoicePage() {
           content: aiResponse,
         };
         setMessages((prev) => [...prev, aiMsg]);
-        void speakResponse(aiResponse);
+        speakResponse(aiResponse);
       } catch (error) {
         console.error("Voice mode error:", error);
         toast.error(
@@ -519,98 +422,12 @@ export default function VoicePage() {
   );
 
   const startListening = useCallback(async () => {
-    if (isSpeaking || synthRef.current?.speaking || ttsAudioRef.current) {
+    if (isSpeaking || synthRef.current?.speaking) {
       stopSpeechPlayback();
     }
 
     transcriptRef.current = "";
     setLiveTranscript("");
-
-    const openaiKey = apiKeys.openai?.trim();
-    if (
-      openaiKey &&
-      typeof navigator.mediaDevices?.getUserMedia === "function" &&
-      typeof MediaRecorder !== "undefined"
-    ) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-        });
-        mediaStreamRef.current = stream;
-        startAudioMeter(stream);
-        audioChunksRef.current = [];
-
-        const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-          ? "audio/webm;codecs=opus"
-          : MediaRecorder.isTypeSupported("audio/webm")
-            ? "audio/webm"
-            : "";
-        const recorder = mimeType
-          ? new MediaRecorder(stream, { mimeType })
-          : new MediaRecorder(stream);
-        mediaRecorderRef.current = recorder;
-
-        recorder.ondataavailable = (event) => {
-          if (event.data.size > 0) audioChunksRef.current.push(event.data);
-        };
-
-        recorder.onstart = () => setIsListening(true);
-        recorder.onerror = () => {
-          setIsListening(false);
-          stopAudioMeter();
-          mediaRecorderRef.current = null;
-          toast.error("Recording error. Please try again.");
-        };
-
-        recorder.onstop = async () => {
-          setIsListening(false);
-          stopAudioMeter();
-          const blob = new Blob(audioChunksRef.current, {
-            type: mimeType || "audio/webm",
-          });
-          audioChunksRef.current = [];
-          mediaRecorderRef.current = null;
-          if (blob.size < 256) return;
-
-          setIsProcessing(true);
-          try {
-            const formData = new FormData();
-            formData.append("audio", blob, "voice.webm");
-            formData.append("openaiKey", openaiKey);
-            formData.append("language", locale === "hi" ? "hi" : "en");
-
-            const res = await fetch("/api/transcribe", {
-              method: "POST",
-              body: formData,
-            });
-            if (!res.ok) throw new Error("Whisper transcription failed");
-            const data = (await res.json()) as { text?: string };
-            const text = (data.text ?? "").trim();
-            setIsProcessing(false);
-            if (text) {
-              void processUserMessage(text);
-            } else {
-              toast.message("Didn't catch that. Try speaking again.");
-            }
-          } catch (error) {
-            setIsProcessing(false);
-            console.error("Whisper transcription error:", error);
-            toast.error("Could not transcribe audio. Please try again.");
-          }
-        };
-
-        recorder.start();
-        return;
-      } catch {
-        stopAudioMeter();
-        toast.error("Microphone access denied.");
-        return;
-      }
-    }
 
     const SpeechCtor = getSpeechRecognitionCtor();
     if (!SpeechCtor) {
@@ -663,7 +480,6 @@ export default function VoicePage() {
     };
     recognition.start();
   }, [
-    apiKeys.openai,
     isSpeaking,
     locale,
     processUserMessage,
@@ -675,12 +491,6 @@ export default function VoicePage() {
   const stopActiveVoice = useCallback(() => {
     if (recognitionRef.current) {
       recognitionRef.current.stop();
-    }
-    if (
-      mediaRecorderRef.current &&
-      mediaRecorderRef.current.state !== "inactive"
-    ) {
-      mediaRecorderRef.current.stop();
     }
     stopSpeechPlayback();
   }, [stopSpeechPlayback]);

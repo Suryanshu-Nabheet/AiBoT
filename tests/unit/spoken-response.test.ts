@@ -67,7 +67,27 @@ describe("splitIntoSpokenSentences", () => {
 });
 
 describe("pickBestSpeechVoice", () => {
-  it("prefers refined British Jarvis-style voices for English", () => {
+  it("prefers Indian Jarvis-style male voices first for English", () => {
+    const fakeVoices = [
+      { name: "Fred", lang: "en-US" },
+      { name: "Google US English", lang: "en-US" },
+      { name: "Daniel", lang: "en-GB" },
+      { name: "Rishi", lang: "en-IN" },
+      { name: "Samantha", lang: "en-US" },
+    ] as SpeechSynthesisVoice[];
+
+    expect(pickBestSpeechVoice(fakeVoices, "en")?.name).toBe("Rishi");
+
+    const withPrabhat = [
+      ...fakeVoices,
+      { name: "Microsoft Prabhat Online (Natural)", lang: "en-IN" },
+    ] as SpeechSynthesisVoice[];
+    expect(pickBestSpeechVoice(withPrabhat, "en")?.name).toBe(
+      "Microsoft Prabhat Online (Natural)",
+    );
+  });
+
+  it("falls back to refined British male voices when no Indian voice is installed", () => {
     const fakeVoices = [
       { name: "Fred", lang: "en-US" },
       { name: "Google US English", lang: "en-US" },

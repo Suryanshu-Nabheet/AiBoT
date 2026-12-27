@@ -83,9 +83,10 @@ export function cleanVoiceSpeechText(raw: string): string {
 }
 
 /**
- * Pick the warmest, least robotic SpeechSynthesis voice available locally.
- * For English, prioritizes refined British male ("Jarvis-style") Enhanced/Natural
- * voices first, then natural neural English voices.
+ * Pick the warmest, most natural local SpeechSynthesis voice available with
+ * zero API keys required.
+ * For English, prioritizes Indian male ("Indian Jarvis") voices first,
+ * followed by calm British male voices, then other natural English voices.
  */
 export function pickBestSpeechVoice(
   voices: SpeechSynthesisVoice[],
@@ -107,7 +108,18 @@ export function pickBestSpeechVoice(
         "Neerja",
       ]
     : [
-        // Refined calm British male (closest built-in voice to Jarvis)
+        // Indian Jarvis-style male voices first (free, zero API key)
+        "Microsoft Prabhat Online (Natural)",
+        "Aman (Premium)",
+        "Aman (Enhanced)",
+        "Rishi (Premium)",
+        "Rishi (Enhanced)",
+        "Prabhat",
+        "Aman",
+        "Rishi",
+        "Microsoft Ravi",
+        "Neeraj",
+        // Classic British Jarvis-style fallback
         "Daniel (Premium)",
         "Daniel (Enhanced)",
         "Oliver (Enhanced)",
@@ -119,7 +131,7 @@ export function pickBestSpeechVoice(
         "Oliver",
         "Arthur",
         "Microsoft George",
-        // Natural fallback voices
+        // Natural general fallback
         "Microsoft Guy Online (Natural)",
         "Google US English",
         "Samantha (Enhanced)",
@@ -130,14 +142,20 @@ export function pickBestSpeechVoice(
         "Enhanced",
       ];
 
-  for (const target of preferredNames) {
-    const found = pool.find((v) =>
-      v.name.toLowerCase().includes(target.toLowerCase()),
+  const matchesVoiceName = (voiceName: string, target: string): boolean => {
+    const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i").test(
+      voiceName,
     );
+  };
+
+  for (const target of preferredNames) {
+    const found = pool.find((v) => matchesVoiceName(v.name, target));
     if (found) return found;
   }
 
   return (
+    pool.find((v) => v.lang.toLowerCase() === (isHindi ? "hi-in" : "en-in")) ??
     pool.find((v) => v.lang.toLowerCase() === (isHindi ? "hi-in" : "en-gb")) ??
     pool.find((v) => v.lang.toLowerCase() === (isHindi ? "hi-in" : "en-us")) ??
     pool[0]
