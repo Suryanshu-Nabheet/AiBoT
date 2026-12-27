@@ -5,6 +5,8 @@
  * See LICENSE file for details
  */
 
+import { stripEmojisFromProse } from "@/lib/chat/strip-emojis";
+
 const LATEX_MATH_COMMAND_REGEX =
   /\\(?:text\w*|frac|sqrt|sum|int|left|right|begin|end|mathbf|mathrm|math(?:bb|cal|bf|rm|it)|operatorname|overline|overrightarrow|cdot|times|alpha|beta|theta|lambda|mu|sigma|pi|Delta|lim|log|sin|cos|tan|infty|partial|nabla|approx|equiv|to|rightarrow|cases|boldsymbol|hat|bar|circ|le|ge|pm|mp|neq)\b/;
 
@@ -153,13 +155,122 @@ function normalizeBoldDelimiters(text: string): string {
     .join("\n");
 }
 
-/** Normalize model markdown before react-markdown (headings, lists, spacing, math). */
+/**
+ * Splits fenced code delimiters that models accidentally fuse onto the end of
+ * prose/headings (e.g. `Recommended Learning Path```mermaid`) or onto the end of
+ * code lines, and closes unclosed `mermaid` blocks before a clear Markdown heading.
+ */
+function repairFusedCodeFences(text: string): string {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const out: string[] = [];
+  let inFence = false;
+  let fenceMarker = "";
+  let fenceLang = "";
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+
+    if (!inFence) {
+      const standaloneOpen = line.match(/^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/);
+      if (standaloneOpen) {
+        const rest = standaloneOpen[2]!;
+        // Ignore single-line inline triple-backtick spans like ```code```
+        if (!rest.includes(standaloneOpen[1]!)) {
+          inFence = true;
+          fenceMarker = standaloneOpen[1]!;
+          fenceLang = rest.trim().toLowerCase().split(/\s+/)[0] ?? "";
+          out.push(line);
+          continue;
+        }
+      }
+
+      // Catch fused opening fence: e.g. `Recommended Learning Path```mermaid` or `**Path**```mermaid`
+      const fusedOpen = line.match(
+        /^(.+?)(`{3,})([a-zA-Z][a-zA-Z0-9_+-]*)[ \t]*$/,
+      );
+      if (fusedOpen && !fusedOpen[1]!.includes(fusedOpen[2]!)) {
+        const prefix = fusedOpen[1]!.trimEnd();
+        const marker = fusedOpen[2]!;
+        const lang = fusedOpen[3]!;
+        if (prefix.length > 0) {
+          out.push(prefix, "", `${marker}${lang}`);
+        } else {
+          out.push(`${marker}${lang}`);
+        }
+        inFence = true;
+        fenceMarker = marker;
+        fenceLang = lang.toLowerCase();
+        continue;
+      }
+
+      out.push(line);
+      continue;
+    }
+
+    // Inside an open fence
+    const standaloneClose = line.match(/^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/);
+    if (
+      standaloneClose &&
+      standaloneClose[1]![0] === fenceMarker[0] &&
+      standaloneClose[1]!.length >= fenceMarker.length
+    ) {
+      inFence = false;
+      fenceMarker = "";
+      fenceLang = "";
+      out.push(line);
+      continue;
+    }
+
+    // Fused closing fence at the end of a code line: e.g. `End[Done]```Next heading`
+    const closeIdx = line.indexOf(fenceMarker);
+    if (closeIdx > 0 && fenceMarker[0] === "`") {
+      const before = line.slice(0, closeIdx).trimEnd();
+      const after = line.slice(closeIdx + fenceMarker.length).trimStart();
+      const quotesBefore = (before.match(/["']/g) ?? []).length;
+      const safeToSplit =
+        fenceLang === "mermaid" ||
+        (quotesBefore % 2 === 0 && !/^["'`]/.test(after));
+      if (before.length > 0 && safeToSplit) {
+        out.push(before, fenceMarker);
+        inFence = false;
+        fenceMarker = "";
+        fenceLang = "";
+        if (after.length > 0) {
+          out.push("", after);
+        }
+        continue;
+      }
+    }
+
+    // If a Mermaid fence was never closed and we hit a blank line followed by a
+    // clear Markdown heading or standalone bold title, close the diagram cleanly.
+    const prevBlank = i > 0 && lines[i - 1]!.trim() === "";
+    if (
+      fenceLang === "mermaid" &&
+      prevBlank &&
+      /^(?:#{1,6}\s+\S|\*\*[^*\n]{2,}\*\*[ \t]*$)/.test(line.trim())
+    ) {
+      out.push(fenceMarker, "", line);
+      inFence = false;
+      fenceMarker = "";
+      fenceLang = "";
+      continue;
+    }
+
+    out.push(line);
+  }
+
+  return out.join("\n");
+}
+
+/** Normalize model markdown before react-markdown (headings, lists, spacing, math, fences). */
 export function preprocessAssistantMarkdown(text: string): string {
   if (!text?.trim()) return "";
 
-  // Keep code blocks untouched while normalizing prose math and markdown
-  const normalized = text
-    .replace(/\r\n/g, "\n")
+  const fenceRepaired = repairFusedCodeFences(text);
+
+  // Keep code blocks untouched while normalizing prose math, emojis, and markdown
+  const normalized = fenceRepaired
     .split(
       /(^[ \t]{0,3}(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]{0,3}(?:`{3,}|~{3,})[ \t]*(?:\n|$)|$(?![\s\S])))/gm,
     )
@@ -167,9 +278,9 @@ export function preprocessAssistantMarkdown(text: string): string {
       /^[ \t]{0,3}(?:`{3,}|~{3,})[^\n]*\n/.test(part)
         ? part
         : normalizeBoldDelimiters(
-            normalizeMath(part)
+            normalizeMath(stripEmojisFromProse(part))
               // Remove duplicate leading hashes e.g. "### # Heading" -> "### Heading"
-              .replace(/(^|\n)(#{1,6})\s*#+\s+/gm, "$1$2 ")
+              .replace(/(^|\n)(#{1,6})[ \t]+#+[ \t]+/gm, "$1$2 ")
               // Normalize escaped hashes e.g. "\# Heading" -> "# Heading"
               .replace(/(^|\n)\\+(#{1,6}\s+)/gm, "$1$2")
               // Ensure headings without blank line before them get a blank line (CommonMark requirement)

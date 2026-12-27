@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import type { CSSProperties } from "react";
-import { GlobeIcon } from "@phosphor-icons/react";
+import { GlobeIcon, PlayIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import type { WebSearchBrand } from "@/lib/web-search/types";
 import { faviconUrlForDomain } from "@/lib/web-search/favicon";
@@ -26,7 +26,7 @@ const brandFallback: Record<
     className: "bg-[#24292f] text-white dark:bg-[#f0f6fc] dark:text-[#24292f]",
   },
   youtube: {
-    label: "▶",
+    label: "",
     className: "bg-[#FF0000] text-white",
   },
   wikipedia: {
@@ -65,6 +65,8 @@ function FallbackMark({
     >
       {brand === "generic" ? (
         <GlobeIcon className="size-3" weight="bold" />
+      ) : brand === "youtube" ? (
+        <PlayIcon className="size-2.5 translate-x-[0.5px]" weight="fill" />
       ) : (
         fallback.label
       )}

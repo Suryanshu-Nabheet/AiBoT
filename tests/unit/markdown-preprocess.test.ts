@@ -258,4 +258,45 @@ where the base is any one of the sides, and the height is the perpendicular dist
     expect(html).toContain("<li>Bold Delimiters: keep tight.</li>");
     expect(html).toContain("<em>italic emphasis</em>");
   });
+
+  it("splits fused mermaid fences, auto-closes before next heading, and strips prose emojis while keeping code/symbols", () => {
+    const raw = [
+      "**📚 Recommended Learning Path**```mermaid",
+      "flowchart TD",
+      'Start[Start Here!] --> Course["🌱 Beginner: Google AI Essentials',
+      '10 hours"]',
+      "",
+      '    Course --> Practice["💻 Interactive Practice:<br>Kaggle Learn & Hugging Face"]',
+      "",
+      "    Project --> End[Learn AI! ✅]",
+      "",
+      "### 💡 Interactive Learning Techniques",
+      "",
+      'Use `const icon = "🚀"` in demos; Copyright © 2026 AiBoT™ — State ↔ Action → Reward.',
+    ].join("\n");
+
+    const out = preprocessAssistantMarkdown(raw);
+    expect(out).toContain(
+      "**Recommended Learning Path**\n\n```mermaid\nflowchart TD",
+    );
+    expect(out).toContain(
+      "End[Learn AI! ✅]\n\n```\n\n### Interactive Learning Techniques",
+    );
+    expect(out).not.toMatch(/📚|💡/);
+    // Inline code span preserved intact
+    expect(out).toContain('`const icon = "🚀"`');
+    // Legal and arrow symbols preserved intact
+    expect(out).toContain("© 2026 AiBoT™");
+    expect(out).toContain("State ↔ Action → Reward.");
+  });
+
+  it("preserves emojis and triple backticks inside non-mermaid string literals", () => {
+    const raw = [
+      "```ts",
+      'const fence = "```";',
+      'const badge = "⭐";',
+      "```",
+    ].join("\n");
+    expect(preprocessAssistantMarkdown(raw)).toBe(raw);
+  });
 });

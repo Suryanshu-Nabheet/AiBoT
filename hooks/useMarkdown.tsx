@@ -63,7 +63,9 @@ interface MermaidDiagramProps {
 }
 
 function addFlowchartClass(svgMarkup: string) {
-  return svgMarkup.replace(/<svg\b([^>]*)>/i, (_tag, attributes: string) => {
+  // Fix Mermaid 11 htmlLabels:false double-escaping of '&' -> '&amp;amp;' inside SVG text.
+  const unescaped = svgMarkup.replace(/&amp;amp;/g, "&amp;");
+  return unescaped.replace(/<svg\b([^>]*)>/i, (_tag, attributes: string) => {
     const classAttribute = attributes.match(/\sclass=(["'])(.*?)\1/i);
     if (!classAttribute) return `<svg class="flowchart"${attributes}>`;
     const classes = new Set(classAttribute[2].split(/\s+/).filter(Boolean));

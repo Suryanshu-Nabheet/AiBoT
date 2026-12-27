@@ -93,4 +93,35 @@ describe("buildMermaidRepairCandidates", () => {
     expect(repaired).toContain('["Stage 3: Projects (Final)"]');
     expect(repaired).toMatch(/\nend$/);
   });
+
+  it("collapses multiline quoted labels and strips emojis in the reported learning path diagram", () => {
+    const source = `flowchart TD
+Start[Start Here!] --> Course["🌱 Beginner: Google AI Essentials
+10 hours"]
+
+    Course --> Practice["💻 Interactive Practice:<br>Kaggle Learn & Hugging Face"]
+
+    Practice --> Challenge["🚀 Intermediate: Kaggle Competitions<br>Built-in datasets & notebooks"]
+
+    Challenge --> Project["🏆 Advanced Projects:<br>Cross-platform deployment<br>Real data pipelines"]
+
+    Project --> End[Learn AI! ✅]`;
+
+    const candidates = buildMermaidRepairCandidates(source);
+    const repaired = candidates.at(-1)!;
+    expect(repaired).not.toMatch(/🌱|💻|🚀|🏆|✅/);
+    expect(repaired).toContain(
+      'Course["Beginner: Google AI Essentials 10 hours"]',
+    );
+    expect(repaired).toContain(
+      'Practice["Interactive Practice: Kaggle Learn & Hugging Face"]',
+    );
+    expect(repaired).toContain(
+      'Challenge["Intermediate: Kaggle Competitions Built-in datasets & notebooks"]',
+    );
+    expect(repaired).toContain(
+      'Project["Advanced Projects: Cross-platform deployment Real data pipelines"]',
+    );
+    expect(repaired).toContain("Project --> End[Learn AI!]");
+  });
 });

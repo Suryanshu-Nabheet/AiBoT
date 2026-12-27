@@ -1,20 +1,39 @@
 /** Candidate sources used before giving malformed assistant Mermaid to the renderer. */
 
-const EMOJI_REGEX = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu;
-
-function stripDiagramEmojis(source: string): string {
-  return source
-    .replace(EMOJI_REGEX, "")
-    .replace(/ {2,}(?=\S)/g, (spaces, offset: number, full: string) => {
-      // Preserve leading indentation (for mindmap/kanban/etc.), collapse only mid-line gaps left by emoji removal.
-      const lineStart = full.lastIndexOf("\n", offset - 1) + 1;
-      const before = full.slice(lineStart, offset);
-      return before.trim().length === 0 ? spaces : " ";
-    });
-}
+import { stripEmojis } from "@/lib/chat/strip-emojis";
 
 function isIndentSensitive(source: string): boolean {
   return /^(?:mindmap|kanban|packet-beta)\b/i.test(source.trimStart());
+}
+
+/**
+ * Collapses literal newlines inside quoted Mermaid node labels (e.g.
+ * `Course["Beginner: Google AI Essentials\n10 hours"]`) onto one line so
+ * Mermaid's parser does not choke on multi-line quoted tokens.
+ */
+function collapseMultilineQuotedLabels(source: string): string {
+  let out = "";
+  let inQuote = false;
+  let prev = "";
+
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === '"' && prev !== "\\") {
+      inQuote = !inQuote;
+      out += ch;
+    } else if (ch === "\n" && inQuote) {
+      out = out.trimEnd();
+      out += " ";
+      while (i + 1 < source.length && /[ \t]/.test(source[i + 1]!)) {
+        i += 1;
+      }
+    } else {
+      out += ch;
+    }
+    prev = ch;
+  }
+
+  return out;
 }
 
 function splitPackedStatements(source: string): string {
@@ -186,7 +205,7 @@ function sanitizeMindmap(source: string): string {
     .split("\n")
     .map((line) => {
       if (!line.trim()) return "";
-      const cleaned = stripDiagramEmojis(line)
+      const cleaned = stripEmojis(line)
         .replace(/[“”]/g, '"')
         .replace(/[‘’]/g, "'")
         .replace(/\*\*([^*\n]+)\*\*/g, "$1");
@@ -207,12 +226,24 @@ export function buildMermaidRepairCandidates(source: string): string[] {
 
   if (isIndentSensitive(original)) {
     const cleanedMindmap = sanitizeMindmap(original);
-    return [...new Set([original, cleanedMindmap])];
+    // Keep diagrams strictly emoji-free; never fall back to raw emoji source.
+    return [cleanedMindmap];
   }
 
+  const deEmojiedOriginal = stripEmojis(original)
+    .replace(/\["[ \t]+/g, '["')
+    .replace(/[ \t]+"\]/g, '"]')
+    .replace(/\[[ \t]+(?=\S)/g, "[")
+    .replace(/[ \t]+\]/g, "]");
+
   // Split packed statements before collapsing multi-space gaps left by emoji removal.
-  const splitSource = splitPackedStatements(normalizeTypography(original));
-  const deEmojied = normalizeArrows(stripDiagramEmojis(splitSource));
+  const collapsed = collapseMultilineQuotedLabels(original);
+  const splitSource = splitPackedStatements(normalizeTypography(collapsed));
+  const deEmojied = normalizeArrows(stripEmojis(splitSource))
+    .replace(/\["[ \t]+/g, '["')
+    .replace(/[ \t]+"\]/g, '"]')
+    .replace(/\[[ \t]+(?=\S)/g, "[")
+    .replace(/[ \t]+\]/g, "]");
   const normalized = deEmojied.replace(
     /^(flowchart|graph)\s+(TB|TD|BT|LR|RL)\s+(?=subgraph\b)/i,
     "$1 $2\n",
@@ -235,14 +266,25 @@ export function buildMermaidRepairCandidates(source: string): string[] {
   const balanced = balanceSubgraphs(repairedLinks);
   const balancedQuoted = balanceSubgraphs(quoted);
 
-  return [
-    ...new Set([
-      original,
-      normalizedStatements,
-      repairedLinks,
-      balanced,
-      quoted,
-      balancedQuoted,
-    ]),
-  ];
+  // Never include raw emoji-laden original so decorative emojis cannot leak into rendered SVGs.
+  const ordered =
+    deEmojiedOriginal !== original
+      ? [
+          deEmojiedOriginal,
+          normalizedStatements,
+          repairedLinks,
+          balanced,
+          quoted,
+          balancedQuoted,
+        ]
+      : [
+          original,
+          normalizedStatements,
+          repairedLinks,
+          balanced,
+          quoted,
+          balancedQuoted,
+        ];
+
+  return [...new Set(ordered)];
 }
