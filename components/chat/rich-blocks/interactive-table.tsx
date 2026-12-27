@@ -16,6 +16,7 @@ import {
   Copy,
   Download,
   Search,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -165,25 +166,39 @@ export function InteractiveTable({ children }: { children: ReactNode }) {
       data-testid="interactive-table"
       className="my-4 overflow-hidden rounded-xl border border-border/50 bg-transparent"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-border/40 px-3.5 py-2">
-        <div className="flex min-w-0 items-center gap-2.5">
-          {showSearch ? (
-            <div className="relative flex w-44 max-w-[48vw] items-center sm:w-52">
-              <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground/70" />
-              <input
-                type="text"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder="Filter rows…"
-                aria-label="Filter table rows"
-                className="h-7 w-full rounded-lg border border-transparent bg-muted/45 pl-8 pr-2.5 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground/65 hover:bg-muted/65 focus:border-border/70 focus:bg-background"
-              />
-            </div>
-          ) : null}
-          <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground/80">
-            {visibleRows.length} {visibleRows.length === 1 ? "row" : "rows"}
-          </span>
-        </div>
+      <div className="flex items-center gap-2 border-b border-border/40 px-3 py-2">
+        {showSearch ? (
+          <div className="relative flex min-w-0 flex-1 items-center">
+            <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground/70" />
+            <input
+              type="text"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Filter rows…"
+              aria-label="Filter table rows"
+              className={cn(
+                "h-7 w-full rounded-lg border border-transparent bg-muted/45 pl-8 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground/65 hover:bg-muted/65 focus:border-border/70 focus:bg-background",
+                filter ? "pr-7" : "pr-2.5",
+              )}
+            />
+            {filter ? (
+              <button
+                type="button"
+                onClick={() => setFilter("")}
+                aria-label="Clear table filter"
+                className="absolute right-1.5 inline-flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3" />
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex-1" />
+        )}
+        <span className="shrink-0 pl-1 text-[11.5px] tabular-nums text-muted-foreground/80">
+          {visibleRows.length} {visibleRows.length === 1 ? "row" : "rows"}
+        </span>
+        <div className="h-3.5 w-px shrink-0 bg-border/50" aria-hidden="true" />
         <div className="flex shrink-0 items-center gap-0.5">
           <Button
             type="button"
