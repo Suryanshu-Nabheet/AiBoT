@@ -124,4 +124,77 @@ Start[Start Here!] --> Course["🌱 Beginner: Google AI Essentials
     );
     expect(repaired).toContain("Project --> End[Learn AI!]");
   });
+
+  it("renames reserved lowercase end node IDs, converts single-dash ->, and quotes all node shapes & edge labels", () => {
+    const source = `flowchart TD
+    start([Phase 1: HTML & CSS (Weeks 1-2)]) -> mid(JavaScript: Core/DOM)
+    mid -->|Step 2: Async (Promises)| dec{Ready? Yes/No}
+    dec --> end((Complete: Portfolio))`;
+
+    const candidates = buildMermaidRepairCandidates(source);
+    const repaired = candidates.find((c) => c.includes("EndNode"))!;
+    expect(repaired).toBeTruthy();
+    expect(repaired).toContain("-->");
+    expect(repaired).not.toMatch(/[^-]->/);
+    expect(
+      candidates.some((c) =>
+        c.includes('start(["Phase 1: HTML & CSS (Weeks 1-2)"])'),
+      ),
+    ).toBe(true);
+    expect(
+      candidates.some((c) => c.includes('mid("JavaScript: Core/DOM")')),
+    ).toBe(true);
+    expect(
+      candidates.some((c) => c.includes('|"Step 2: Async (Promises)"|')),
+    ).toBe(true);
+    expect(candidates.some((c) => c.includes('dec{"Ready? Yes/No"}'))).toBe(
+      true,
+    );
+    expect(
+      candidates.some((c) => c.includes('EndNode(("Complete: Portfolio"))')),
+    ).toBe(true);
+  });
+
+  it("converts headerless bare arrow chains and vertical arrow steps into valid flowcharts", () => {
+    const arrowChain =
+      "HTML & CSS --> JavaScript --> React/Next.js --> Full-Stack Projects";
+    const [chainOut] = buildMermaidRepairCandidates(arrowChain);
+    expect(chainOut).toContain("flowchart TD");
+    expect(chainOut).toContain('Step1["HTML & CSS"] --> JavaScript');
+    expect(chainOut).toContain('JavaScript --> Step2["React/Next.js"]');
+    expect(chainOut).toContain(
+      'Step2["React/Next.js"] --> Step3["Full-Stack Projects"]',
+    );
+
+    const vertical =
+      "Phase 1: Foundations (HTML/CSS)\n↓\nPhase 2: JavaScript\n↓\nPhase 3: Capstone";
+    const [verticalOut] = buildMermaidRepairCandidates(vertical);
+    expect(verticalOut).toContain("flowchart TD");
+    expect(verticalOut).toContain(
+      'Step1["Phase 1: Foundations (HTML/CSS)"] --> Step2["Phase 2: JavaScript"]',
+    );
+  });
+
+  it("preserves non-flowchart diagrams like timeline and adds gantt dateFormat without flowchart mangling", () => {
+    const timeline = `timeline
+    title Recommended Learning Order for 2026
+    2026 Q1 : HTML & CSS
+    - Responsive Layouts
+    2026 Q2 : JavaScript`;
+    const timelineCandidates = buildMermaidRepairCandidates(timeline);
+    expect(timelineCandidates.some((c) => c.startsWith("timeline"))).toBe(true);
+    expect(timelineCandidates.some((c) => c.includes("flowchart"))).toBe(false);
+    expect(
+      timelineCandidates.some((c) => c.includes(": Responsive Layouts")),
+    ).toBe(true);
+
+    const gantt = `gantt
+    title Learning Plan
+    section Basics
+    HTML & CSS :a1, 2026-01-01, 14d`;
+    const ganttCandidates = buildMermaidRepairCandidates(gantt);
+    expect(
+      ganttCandidates.some((c) => c.includes("dateFormat YYYY-MM-DD")),
+    ).toBe(true);
+  });
 });

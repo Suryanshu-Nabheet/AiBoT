@@ -1,9 +1,43 @@
+/**
+ * AiBoT - AI-Powered Platform
+ * Copyright (c) 2026 Suryanshu Nabheet
+ * Licensed under MIT with Additional Commercial Terms
+ * See LICENSE file for details
+ */
+
 /** Candidate sources used before giving malformed assistant Mermaid to the renderer. */
 
 import { stripEmojis } from "@/lib/chat/strip-emojis";
 
-function isIndentSensitive(source: string): boolean {
-  return /^(?:mindmap|kanban|packet-beta)\b/i.test(source.trimStart());
+type DiagramKind = "flowchart" | "indent" | "other" | "unknown";
+
+const INDENT_SENSITIVE_HEADER = /^(?:mindmap|kanban|packet-beta)\b/i;
+const FLOWCHART_HEADER = /^(?:flowchart|graph)(?:\s+(?:TB|TD|BT|LR|RL))?\b/i;
+const OTHER_DIAGRAM_HEADER =
+  /^(?:sequenceDiagram|timeline|gantt|pie|erDiagram|classDiagram|stateDiagram(?:-v2)?|gitGraph|journey|quadrantChart|xychart-beta|requirementDiagram|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|sankey-beta|block-beta|architecture-beta)\b/i;
+
+function detectDiagramKind(source: string): DiagramKind {
+  const first = source.trimStart().split("\n")[0]?.trim() ?? "";
+  if (INDENT_SENSITIVE_HEADER.test(first)) return "indent";
+  if (FLOWCHART_HEADER.test(first)) return "flowchart";
+  if (OTHER_DIAGRAM_HEADER.test(first)) return "other";
+  return "unknown";
+}
+
+function trimLabelPadding(source: string): string {
+  return source
+    .replace(/\["[ \t]+/g, '["')
+    .replace(/[ \t]+"\]/g, '"]')
+    .replace(/\[[ \t]+(?=\S)/g, "[")
+    .replace(/[ \t]+\]/g, "]");
+}
+
+function cleanTypographyBasic(source: string): string {
+  return source
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/\\?<br\s*\/?>/gi, " ")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1");
 }
 
 /**
@@ -80,8 +114,11 @@ function splitPackedStatements(source: string): string {
   return `${result}${spaces}`;
 }
 
+/**
+ * Converts Unicode `→` and invalid single-dash `->` to valid Mermaid `-->`
+ * only outside node labels and quoted strings.
+ */
 function normalizeArrows(source: string): string {
-  // Convert Unicode → to --> only outside node labels and quoted strings.
   let out = "";
   let squareDepth = 0;
   let parenDepth = 0;
@@ -104,8 +141,19 @@ function normalizeArrows(source: string): string {
 
     const insideLabel =
       inQuote || squareDepth > 0 || parenDepth > 0 || braceDepth > 0;
-    if (ch === "→" && !insideLabel) {
+    if (!insideLabel && ch === "→") {
       out += "-->";
+    } else if (
+      !insideLabel &&
+      ch === "-" &&
+      source[i + 1] === ">" &&
+      prev !== "-" &&
+      prev !== "." &&
+      prev !== "=" &&
+      prev !== "<"
+    ) {
+      out += "-->";
+      i += 1;
     } else {
       out += ch;
     }
@@ -116,20 +164,40 @@ function normalizeArrows(source: string): string {
 }
 
 function normalizeTypography(source: string): string {
-  return normalizeArrows(
-    source
-      .replace(/[“”]/g, '"')
-      .replace(/[‘’]/g, "'")
-      .replace(/\\?<br\s*\/?>/gi, " ")
-      .replace(/\*\*([^*\n]+)\*\*/g, "$1"),
-  );
+  return normalizeArrows(cleanTypographyBasic(source));
+}
+
+/**
+ * Lowercase `end` is a reserved keyword in Mermaid flowcharts (closes `subgraph`).
+ * Rename it when used as a node ID without touching standalone `end` lines.
+ */
+function renameReservedNodeIds(source: string): string {
+  return source
+    .split("\n")
+    .map((line) => {
+      if (/^\s*end\s*$/i.test(line)) return "end";
+      return line
+        .replace(/\bend(?=\s*(?:\[|\(|\{|-->|==>|-\.->|---))/g, "EndNode")
+        .replace(
+          /(-->|==>|-\.->|---)(\s*(?:\|[^|\n]*\|\s*)?)end\b/g,
+          "$1$2EndNode",
+        );
+    })
+    .join("\n");
+}
+
+function safeQuoted(label: string): string {
+  return `"${label.trim().replace(/"/g, "'")}"`;
+}
+
+function needsQuoting(label: string): boolean {
+  return /[:()&/;<>#{}'"]/.test(label);
 }
 
 function quoteSpecialFlowchartLabels(source: string): string {
   return source
     .split("\n")
     .map((line) => {
-      // Quote `subgraph Title with spaces: details` safely when not already quoted
       const subMatch = line.match(/^\s*subgraph\s+(.+)$/i);
       if (subMatch) {
         const rest = subMatch[1].trim();
@@ -145,19 +213,69 @@ function quoteSpecialFlowchartLabels(source: string): string {
         return `subgraph ${rest}`;
       }
 
-      // Quote unquoted node labels containing characters that break Mermaid's parser
-      return line.replace(
+      if (
+        /^\s*(?:%%|classDef|class|style|linkStyle|click|direction)\b/i.test(
+          line,
+        )
+      ) {
+        return line;
+      }
+
+      let updated = line;
+
+      // Quote edge labels containing special characters: -->|Step 1: Intro (Core)|
+      updated = updated.replace(
+        /(-->|==>|-\.->|---)\s*\|\s*([^|"\n]+?)\s*\|/g,
+        (match, arrow: string, label: string) => {
+          const trimmed = label.trim();
+          return needsQuoting(trimmed)
+            ? `${arrow}|${safeQuoted(trimmed)}|`
+            : `${arrow}|${trimmed}|`;
+        },
+      );
+
+      // Stadium nodes: id([label])
+      updated = updated.replace(
+        /(\b[A-Za-z0-9_-]+)\(\[([^\]\n"]+)\]\)/g,
+        (match, id: string, label: string) =>
+          needsQuoting(label) ? `${id}([${safeQuoted(label)}])` : match,
+      );
+
+      // Circle nodes: id((label))
+      updated = updated.replace(
+        /(\b[A-Za-z0-9_-]+)\(\(([^)\n"]+)\)\)/g,
+        (match, id: string, label: string) =>
+          needsQuoting(label) ? `${id}((${safeQuoted(label)}))` : match,
+      );
+
+      // Rectangle nodes: id[label]
+      updated = updated.replace(
         /(\b[A-Za-z0-9_-]+)\[([^\]\n"]+)\]/g,
         (match, id: string, rawLabel: string) => {
           const label = rawLabel.trim();
           if (label.startsWith("(") && label.endsWith(")")) return match;
           if (label.startsWith("[") && label.endsWith("]")) return match;
-          if (/[:()&/;<>#{}]/.test(label)) {
-            return `${id}["${label.replace(/"/g, "'")}"]`;
-          }
-          return `${id}[${label}]`;
+          return needsQuoting(label)
+            ? `${id}[${safeQuoted(label)}]`
+            : `${id}[${label}]`;
         },
       );
+
+      // Diamond nodes: id{label}
+      updated = updated.replace(
+        /(\b[A-Za-z0-9_-]+)\{([^}\n"]+)\}/g,
+        (match, id: string, label: string) =>
+          needsQuoting(label) ? `${id}{${safeQuoted(label)}}` : match,
+      );
+
+      // Rounded nodes: id(label) — avoid touching stadium/circle already quoted
+      updated = updated.replace(
+        /(\b[A-Za-z0-9_-]+)\((?!\[|\(|")([^)\n"]+)\)(?!\))/g,
+        (match, id: string, label: string) =>
+          needsQuoting(label) ? `${id}(${safeQuoted(label)})` : match,
+      );
+
+      return updated;
     })
     .join("\n");
 }
@@ -200,16 +318,141 @@ function balanceSubgraphs(source: string): string {
   ).join("\n")}`;
 }
 
+function splitArrowsOutsideLabels(line: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let squareDepth = 0;
+  let parenDepth = 0;
+  let braceDepth = 0;
+  let inQuote = false;
+  let prev = "";
+
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (ch === '"' && prev !== "\\") {
+      inQuote = !inQuote;
+    } else if (!inQuote) {
+      if (ch === "[") squareDepth += 1;
+      else if (ch === "]") squareDepth = Math.max(0, squareDepth - 1);
+      else if (ch === "(") parenDepth += 1;
+      else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
+      else if (ch === "{") braceDepth += 1;
+      else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+    }
+
+    const insideLabel =
+      inQuote || squareDepth > 0 || parenDepth > 0 || braceDepth > 0;
+    if (!insideLabel) {
+      const rest = line.slice(i);
+      const arrow = rest.match(/^(?:-->|==>|-\.->|->|→)/);
+      if (arrow) {
+        parts.push(current.trim());
+        current = "";
+        i += arrow[0].length - 1;
+        prev = "";
+        continue;
+      }
+    }
+
+    current += ch;
+    prev = ch;
+  }
+
+  parts.push(current.trim());
+  return parts.map((p) => p.replace(/^[-*]\s+/, "").trim()).filter(Boolean);
+}
+
+/**
+ * Fallback repair for roadmap/learning-order lines where the model writes bare
+ * prose labels separated by arrows (e.g. `HTML/CSS --> JavaScript --> React`).
+ */
+function buildFromBareArrowChains(source: string): string | null {
+  const lines = source
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (!lines.length) return null;
+
+  const headerLine = FLOWCHART_HEADER.test(lines[0]!)
+    ? lines.shift()!
+    : "flowchart TD";
+
+  const idByLabel = new Map<string, string>();
+  const getId = (label: string): string => {
+    const existing = idByLabel.get(label);
+    if (existing) return existing;
+    const id = `Step${idByLabel.size + 1}`;
+    idByLabel.set(label, id);
+    return id;
+  };
+
+  const outLines: string[] = [headerLine];
+  let edgeCount = 0;
+  let rewroteBareLabel = false;
+
+  for (const line of lines) {
+    if (
+      /^(?:subgraph|end|%%|style|classDef|class|linkStyle|click|direction)\b/i.test(
+        line,
+      )
+    ) {
+      outLines.push(line);
+      continue;
+    }
+
+    const parts = splitArrowsOutsideLabels(line);
+    if (parts.length < 2) return null;
+
+    const formatted = parts.map((part) => {
+      if (/^[A-Za-z0-9_-]+$/.test(part)) return part;
+      if (/^[A-Za-z0-9_-]+(?:\[|\(|\{)/.test(part)) return part;
+      rewroteBareLabel = true;
+      const cleanLabel = part.replace(/^"|"$/g, "").replace(/"/g, "'");
+      return `${getId(cleanLabel)}["${cleanLabel}"]`;
+    });
+
+    for (let i = 0; i + 1 < formatted.length; i += 1) {
+      outLines.push(`${formatted[i]} --> ${formatted[i + 1]}`);
+      edgeCount += 1;
+    }
+  }
+
+  return edgeCount > 0 && rewroteBareLabel ? outLines.join("\n") : null;
+}
+
+/**
+ * Fallback repair for vertical arrow diagrams (e.g. `Phase 1: HTML\n↓\nPhase 2: JS`).
+ */
+function buildFromVerticalArrows(source: string): string | null {
+  const lines = source
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const arrowCount = lines.filter((line) => /^[↓⬇v|]+$/i.test(line)).length;
+  if (arrowCount < 1) return null;
+
+  const steps = lines
+    .filter((line) => !/^[↓⬇v|]+$/i.test(line))
+    .map((line) => line.replace(/^[-*]\s+/, "").trim())
+    .filter(Boolean);
+
+  if (steps.length < 2) return null;
+
+  const out: string[] = ["flowchart TD"];
+  for (let i = 0; i < steps.length - 1; i += 1) {
+    const a = steps[i]!.replace(/"/g, "'");
+    const b = steps[i + 1]!.replace(/"/g, "'");
+    out.push(`Step${i + 1}["${a}"] --> Step${i + 2}["${b}"]`);
+  }
+  return out.join("\n");
+}
+
 function sanitizeMindmap(source: string): string {
   return source
     .split("\n")
     .map((line) => {
       if (!line.trim()) return "";
-      const cleaned = stripEmojis(line)
-        .replace(/[“”]/g, '"')
-        .replace(/[‘’]/g, "'")
-        .replace(/\*\*([^*\n]+)\*\*/g, "$1");
-      // Keep indentation intact; wrap colon/paren text cleanly if unquoted
+      const cleaned = cleanTypographyBasic(stripEmojis(line));
       const indentMatch = cleaned.match(/^(\s*)(.*)$/);
       if (!indentMatch) return cleaned;
       const [, indent, rest] = indentMatch;
@@ -220,30 +463,110 @@ function sanitizeMindmap(source: string): string {
     .join("\n");
 }
 
+function sanitizeOtherDiagram(source: string): string {
+  const cleaned = cleanTypographyBasic(stripEmojis(source))
+    .split("\n")
+    .map((line) => line.replace(/\s+$/, ""))
+    .join("\n")
+    .trim();
+
+  const candidates: string[] = [cleaned];
+  if (/^timeline\b/i.test(cleaned)) {
+    // Strip markdown bullet prefixes models sometimes add inside timeline sections.
+    const noBullets = cleaned
+      .split("\n")
+      .map((line) => line.replace(/^(\s*)[-*]\s+/, "$1: "))
+      .join("\n");
+    candidates.push(noBullets);
+  }
+  if (/^gantt\b/i.test(cleaned) && !/\bdateFormat\b/i.test(cleaned)) {
+    const withDateFormat = cleaned.replace(
+      /^(gantt[^\n]*)/i,
+      "$1\n    dateFormat YYYY-MM-DD",
+    );
+    candidates.push(withDateFormat);
+  }
+
+  return [...new Set(candidates)][0] ?? cleaned;
+}
+
+function buildOtherDiagramCandidates(source: string): string[] {
+  const cleaned = cleanTypographyBasic(stripEmojis(source))
+    .split("\n")
+    .map((line) => line.replace(/\s+$/, ""))
+    .join("\n")
+    .trim();
+
+  const candidates: string[] = [cleaned];
+  if (/^timeline\b/i.test(cleaned)) {
+    const normalized = cleaned
+      .split("\n")
+      .map((line) => {
+        const bullet = line.match(/^(\s*)[-*]\s+(.*)$/);
+        if (bullet) return `${bullet[1]}: ${bullet[2]}`;
+        return line;
+      })
+      .join("\n");
+    candidates.push(normalized);
+    candidates.push(
+      normalized
+        .split("\n")
+        .map((line) =>
+          /^\s*(?:timeline|title|section)\b/i.test(line)
+            ? line
+            : line.replace(/\s*\([^)]*\)/g, ""),
+        )
+        .join("\n"),
+    );
+  } else if (/^gantt\b/i.test(cleaned) && !/\bdateFormat\b/i.test(cleaned)) {
+    candidates.push(
+      cleaned.replace(
+        /^gantt[^\n]*/i,
+        (header) => `${header}\n    dateFormat YYYY-MM-DD`,
+      ),
+    );
+  } else {
+    candidates.push(sanitizeOtherDiagram(source));
+  }
+
+  return [...new Set(candidates)];
+}
+
 export function buildMermaidRepairCandidates(source: string): string[] {
   const original = source.replace(/\r\n?/g, "\n").trim();
   if (!original) return [];
 
-  if (isIndentSensitive(original)) {
-    const cleanedMindmap = sanitizeMindmap(original);
-    // Keep diagrams strictly emoji-free; never fall back to raw emoji source.
-    return [cleanedMindmap];
+  const kind = detectDiagramKind(original);
+
+  if (kind === "indent") {
+    return [sanitizeMindmap(original)];
   }
 
-  const deEmojiedOriginal = stripEmojis(original)
-    .replace(/\["[ \t]+/g, '["')
-    .replace(/[ \t]+"\]/g, '"]')
-    .replace(/\[[ \t]+(?=\S)/g, "[")
-    .replace(/[ \t]+\]/g, "]");
+  if (kind === "other") {
+    return buildOtherDiagramCandidates(original);
+  }
+
+  if (kind === "unknown") {
+    const deEmojied = cleanTypographyBasic(stripEmojis(original));
+    const candidates: string[] = [];
+    const arrowChain = buildFromBareArrowChains(deEmojied);
+    const vertical = buildFromVerticalArrows(deEmojied);
+    if (arrowChain) candidates.push(arrowChain);
+    if (vertical) candidates.push(vertical);
+    // Keep genuinely non-Mermaid strings failing cleanly when no diagram structure exists.
+    if (candidates.length === 0) {
+      candidates.push(trimLabelPadding(stripEmojis(original)));
+    }
+    return [...new Set(candidates)];
+  }
+
+  // Flowchart / graph repair suite
+  const deEmojiedOriginal = trimLabelPadding(stripEmojis(original));
 
   // Split packed statements before collapsing multi-space gaps left by emoji removal.
   const collapsed = collapseMultilineQuotedLabels(original);
   const splitSource = splitPackedStatements(normalizeTypography(collapsed));
-  const deEmojied = normalizeArrows(stripEmojis(splitSource))
-    .replace(/\["[ \t]+/g, '["')
-    .replace(/[ \t]+"\]/g, '"]')
-    .replace(/\[[ \t]+(?=\S)/g, "[")
-    .replace(/[ \t]+\]/g, "]");
+  const deEmojied = trimLabelPadding(normalizeArrows(stripEmojis(splitSource)));
   const normalized = deEmojied.replace(
     /^(flowchart|graph)\s+(TB|TD|BT|LR|RL)\s+(?=subgraph\b)/i,
     "$1 $2\n",
@@ -262,9 +585,11 @@ export function buildMermaidRepairCandidates(source: string): string[] {
     .join("\n");
 
   const repairedLinks = repairFlowchartLinks(normalizedStatements);
-  const quoted = quoteSpecialFlowchartLabels(repairedLinks);
-  const balanced = balanceSubgraphs(repairedLinks);
+  const renamed = renameReservedNodeIds(repairedLinks);
+  const quoted = quoteSpecialFlowchartLabels(renamed);
+  const balanced = balanceSubgraphs(renamed);
   const balancedQuoted = balanceSubgraphs(quoted);
+  const bareChain = buildFromBareArrowChains(normalizedStatements);
 
   // Never include raw emoji-laden original so decorative emojis cannot leak into rendered SVGs.
   const ordered =
@@ -273,17 +598,21 @@ export function buildMermaidRepairCandidates(source: string): string[] {
           deEmojiedOriginal,
           normalizedStatements,
           repairedLinks,
+          renamed,
           balanced,
           quoted,
           balancedQuoted,
+          ...(bareChain ? [bareChain] : []),
         ]
       : [
           original,
           normalizedStatements,
           repairedLinks,
+          renamed,
           balanced,
           quoted,
           balancedQuoted,
+          ...(bareChain ? [bareChain] : []),
         ];
 
   return [...new Set(ordered)];

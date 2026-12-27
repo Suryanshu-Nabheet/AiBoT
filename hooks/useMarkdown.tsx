@@ -291,10 +291,20 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
             // Try the normalized form before showing the preserved source.
           }
         }
-        if (!cancelled) setValidationFailed(true);
+        if (!cancelled) {
+          console.warn("[Mermaid] Diagram failed to render after repairs", {
+            source: source.slice(0, 500),
+          });
+          setValidationFailed(true);
+        }
       } catch (error) {
         console.error("Could not validate Mermaid diagram", error);
-        if (!cancelled) setValidationFailed(true);
+        if (!cancelled) {
+          console.warn("[Mermaid] Diagram failed to render after repairs", {
+            source: source.slice(0, 500),
+          });
+          setValidationFailed(true);
+        }
       } finally {
         if (!cancelled) setIsValidating(false);
       }
