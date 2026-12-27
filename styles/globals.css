@@ -63,8 +63,9 @@ html {
 
 .mermaid-fit {
   display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  height: 100%;
   min-width: 0;
 }
 
@@ -73,46 +74,42 @@ html {
 .mermaid-fit [data-streamdown="mermaid-block"] > div,
 .mermaid-fit [role="application"],
 .mermaid-fit [role="img"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  height: 100%;
   min-width: 0;
   min-height: 0;
-  max-width: none !important;
+  max-width: 100%;
   margin: 0;
   overflow: visible;
 }
 
-.mermaid-fit [data-streamdown="mermaid-block"] > div[role="application"] {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  justify-content: flex-start;
-}
-
-.mermaid-fit [role="img"] {
-  justify-content: flex-start;
-}
-
+.mermaid-fit svg,
 .mermaid-fit svg.flowchart {
   display: block;
-  width: auto !important;
-  height: 100% !important;
-  max-width: none !important;
-  max-height: none;
+  width: 100% !important;
+  height: auto !important;
+  max-width: 100% !important;
+  max-height: min(62vh, 32rem) !important;
   margin-inline: auto;
   flex: none;
 }
 
-.mermaid-fit-fullscreen svg.flowchart {
-  /* Keep wide diagrams at their readable source size in fullscreen.
-     The viewer scrolls horizontally instead of shrinking a whole domain to
-     illegible text just to make every node fit at once. */
-  width: max-content !important;
-  max-width: none !important;
-  max-height: none;
+.mermaid-fit-fullscreen {
+  width: auto !important;
+  height: auto !important;
 }
 
-.mermaid-fit-fullscreen,
+.mermaid-fit-fullscreen svg,
+.mermaid-fit-fullscreen svg.flowchart {
+  /* Fullscreen preserves Mermaid's readable source dimensions so users can zoom/pan. */
+  width: auto !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+
 .mermaid-fit-fullscreen > div,
 .mermaid-fit-fullscreen [data-streamdown="mermaid-block"],
 .mermaid-fit-fullscreen [role="application"],

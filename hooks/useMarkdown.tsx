@@ -148,9 +148,7 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
 
   const fitDiagram = useCallback(() => {
     const svg =
-      fullscreenDiagramRef.current?.querySelector<SVGSVGElement>(
-        "svg.flowchart",
-      );
+      fullscreenDiagramRef.current?.querySelector<SVGSVGElement>("svg");
     const viewport = fullscreenViewportRef.current;
     const viewBox = svg
       ?.getAttribute("viewBox")
@@ -170,7 +168,7 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
 
     const applyReadableDiagramSize = () => {
       const root = fullscreenDiagramRef.current;
-      const svg = root?.querySelector<SVGSVGElement>("svg.flowchart");
+      const svg = root?.querySelector<SVGSVGElement>("svg");
       const viewBox = svg
         ?.getAttribute("viewBox")
         ?.split(/[\s,]+/)
@@ -238,7 +236,7 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
 
   const downloadPng = useCallback(async () => {
     const root = fullscreen ? fullscreenDiagramRef.current : diagramRef.current;
-    const svg = root?.querySelector<SVGSVGElement>("svg.flowchart");
+    const svg = root?.querySelector<SVGSVGElement>("svg");
     if (!svg) {
       setStatus("Diagram is still rendering");
       toast.error("Diagram is still rendering");
@@ -358,11 +356,11 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
   }
 
   const toolbar = (expanded = false) => (
-    <div className="flex shrink-0 items-center justify-end gap-1 border-b border-border/70 px-2 py-1.5">
+    <div className="flex shrink-0 items-center justify-end gap-1 border-b border-border/60 bg-muted/20 px-2.5 py-1.5">
       <span className="mr-auto hidden font-sans text-xs text-muted-foreground md:block">
         {expanded
-          ? "Scroll to explore · Fit to view shows the whole diagram"
-          : "Scroll to explore · Fullscreen shows the whole diagram"}
+          ? "Zoom or scroll to inspect · Fit to view resets scale"
+          : "Click diagram to zoom in"}
       </span>
       {expanded && (
         <>
@@ -462,12 +460,28 @@ function MermaidDiagram({ source, theme, isGenerating }: MermaidDiagramProps) {
   );
 
   return (
-    <div className="my-4 min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-card">
+    <div className="my-4 min-w-0 max-w-full overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs">
       {toolbar()}
       <div
-        className="flex h-[min(58vh,36rem)] min-h-52 w-full items-stretch overflow-auto"
+        className="flex min-h-24 w-full cursor-zoom-in items-center justify-center overflow-auto p-4 sm:p-6"
         tabIndex={0}
-        aria-label="Scrollable diagram preview"
+        role="button"
+        aria-label="Open diagram fullscreen"
+        onClick={() => {
+          if (isGenerating || isValidating || validationFailed) return;
+          hasAutoFitRef.current = false;
+          setZoom(1);
+          setFullscreen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            if (isGenerating || isValidating || validationFailed) return;
+            hasAutoFitRef.current = false;
+            setZoom(1);
+            setFullscreen(true);
+          }
+        }}
       >
         {renderDiagram(diagramRef)}
       </div>
