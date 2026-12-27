@@ -231,11 +231,11 @@ export const ChatMessage = memo(
       ) {
         return;
       }
-      if (thinkingContent.trim() && mainResponse?.trim() && !isStreaming) {
+      if (thinkingContent.trim() && mainResponse?.trim()) {
         didAutoCollapseThinkingRef.current = true;
         setIsThinkingExpanded(false);
       }
-    }, [thinkingContent, mainResponse, isStreaming]);
+    }, [message.id, thinkingContent, mainResponse]);
 
     const handleThinkingToggle = useCallback(() => {
       userToggledThinkingRef.current = true;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -147,11 +147,35 @@ export function WebSearch({
   className?: string;
 }) {
   const { t } = useTranslation();
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const shouldStartOpen =
+    trace.status === "running" ||
+    trace.status === "error" ||
+    (trace.status === "partial" && Boolean(trace.errorMessage));
+  const [detailsOpen, setDetailsOpen] = useState(shouldStartOpen);
+  const userToggledRef = useRef(false);
+  const didAutoCollapseRef = useRef(false);
 
   useEffect(() => {
-    if (trace.status === "running") setDetailsOpen(true);
-  }, [trace.status]);
+    if (trace.status === "running") {
+      didAutoCollapseRef.current = false;
+      if (!userToggledRef.current) {
+        setDetailsOpen(true);
+      }
+      return;
+    }
+
+    const isFinishedWithoutError =
+      trace.status === "complete" ||
+      (trace.status === "partial" && !trace.errorMessage);
+    if (
+      isFinishedWithoutError &&
+      !userToggledRef.current &&
+      !didAutoCollapseRef.current
+    ) {
+      didAutoCollapseRef.current = true;
+      setDetailsOpen(false);
+    }
+  }, [trace.status, trace.errorMessage]);
 
   const summaryStep = trace.steps.find((s) => s.kind === "summary");
   const querySteps = trace.steps.filter(
@@ -180,7 +204,14 @@ export function WebSearch({
         label={headerLabel}
         meta={headerMeta}
         isExpanded={detailsOpen}
-        onClick={hasDetails ? () => setDetailsOpen((v) => !v) : undefined}
+        onClick={
+          hasDetails
+            ? () => {
+                userToggledRef.current = true;
+                setDetailsOpen((v) => !v);
+              }
+            : undefined
+        }
         shimmerLabel={isRunning}
         previewSources={previewSources}
       />

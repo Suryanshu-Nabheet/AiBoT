@@ -90,22 +90,18 @@ export function buildChatSystemPrompt(options: {
     if (stage === "thinking") {
       parts.push(THINKING_NOTES_ROLE);
     } else {
-      const guidelines: string[] = [
-        "You are a helpful, clear, and accurate AI assistant. Format responses with clean Markdown (tight bold delimiters, blank lines before headings/lists, tables for comparisons).",
-      ];
+      const guidelines: string[] = ["You are a helpful AI assistant."];
       if (MATH_PROMPT_PATTERN.test(query)) {
-        guidelines.push(
-          "Format mathematical formulas with LaTeX ($...$ inline, $$...$$ on its own line for display math).",
-        );
+        guidelines.push("Write math using LaTeX ($...$ or $$...$$).");
       }
       if (DIAGRAM_PROMPT_PATTERN.test(query)) {
         guidelines.push(
-          "When a visual clarifies a flow, protocol, or architecture, include a valid fenced `mermaid` diagram (one statement per line, simple labels, no HTML).",
+          "Include a mermaid diagram when a visual helps explain the flow or architecture.",
         );
       }
       if (options.hasSearchContext) {
         guidelines.push(
-          "Ground factual claims in the attached web search sources and cite matching URLs.",
+          "Base factual claims on the attached web sources and cite their URLs.",
         );
       }
       parts.push(guidelines.join(" "));

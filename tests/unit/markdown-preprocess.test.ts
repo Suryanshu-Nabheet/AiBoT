@@ -219,4 +219,43 @@ where the base is any one of the sides, and the height is the perpendicular dist
     expect(html).toContain("<strong>SDP</strong>");
     expect(html).toContain("<strong>RTCP</strong>");
   });
+
+  it("splits jammed colon-bullets like ':***' and preserves newlines after bold colons", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const ReactMarkdown = (await import("react-markdown")).default;
+    const remarkGfm = (await import("remark-gfm")).default;
+    const React = (await import("react")).default;
+
+    const raw = [
+      "1. **Analyze the Request:*** Topic: Web Development.",
+      "4. **Drafting the Content - Section by Section:*** Heading: Clear title.",
+      "5. **Applying Formatting Rules**: * Bold Delimiters: keep tight.",
+      "6. **Note:** *italic emphasis* stays inline.",
+    ].join("\n\n");
+
+    const processed = preprocessAssistantMarkdown(raw);
+    expect(processed).toContain(
+      "1. **Analyze the Request:**\n\n* Topic: Web Development.",
+    );
+    expect(processed).toContain(
+      "4. **Drafting the Content - Section by Section:**\n\n* Heading: Clear title.",
+    );
+    expect(processed).toContain(
+      "5. **Applying Formatting Rules**:\n\n* Bold Delimiters: keep tight.",
+    );
+    expect(processed).toContain("6. **Note:** *italic emphasis* stays inline.");
+
+    const html = renderToStaticMarkup(
+      React.createElement(
+        ReactMarkdown,
+        { remarkPlugins: [remarkGfm] },
+        processed,
+      ),
+    );
+    expect(html).not.toContain(":*");
+    expect(html).toContain("<li>Topic: Web Development.</li>");
+    expect(html).toContain("<li>Heading: Clear title.</li>");
+    expect(html).toContain("<li>Bold Delimiters: keep tight.</li>");
+    expect(html).toContain("<em>italic emphasis</em>");
+  });
 });

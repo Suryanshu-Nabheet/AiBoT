@@ -185,9 +185,12 @@ export function preprocessAssistantMarkdown(text: string): string {
               .replace(/([.!?])\s*###\s*/g, "$1\n\n### ")
               // Normalize spaced asterisks e.g. "* * text * *" -> "**text**" while keeping normal bold spaces intact
               .replace(/\*\s+\*\s*([^*\n]+?)\s*\*+\s*\*/g, "**$1**")
-              // Break inline bullets immediately following a colon (e.g. "Key Components: * **ICE**")
-              .replace(/([:：])[ \t]+\*[ \t]+(\*\*|\S)/g, "$1\n\n* $2")
-              .replace(/\*\*\s*:\s*/g, "**: ")
+              // Break inline bullets immediately following a colon (e.g. "Key Components: * **ICE**", "**Title:*** Topic:")
+              .replace(/([:：]\*{2})[ \t]*\*[ \t]+(?=\S)/g, "$1\n\n* ")
+              .replace(/([:：])[ \t]*\*[ \t]+(?=\S)/g, "$1\n\n* ")
+              // Normalize spacing around bold colons without consuming newlines
+              .replace(/\*\*[ \t]*:(?=[ \t]*\S)[ \t]*/g, "**: ")
+              .replace(/\*\*[ \t]+:/g, "**:")
               // Definition / Example labeling
               .replace(/\s*-\s*Definition:/g, "\n\n**Definition:**")
               .replace(/\s*-\s*Example:/g, "\n\n**Example:**")
