@@ -5,6 +5,8 @@
  * See LICENSE file for details
  */
 
+import type { ToolCallChunk } from "@/lib/agent/tools";
+
 /** Extract text delta from one Ollama NDJSON line. */
 export function deltaFromOllamaLine(line: string): string | null {
   const trimmed = line.trim();
@@ -28,6 +30,19 @@ export function reasoningDeltaFromOllamaLine(line: string): string | null {
     return thinking ? String(thinking) : null;
   } catch {
     return null;
+  }
+}
+
+/** Extract tool calls emitted by Ollama on one NDJSON line. */
+export function toolCallsFromOllamaLine(line: string): ToolCallChunk[] {
+  const trimmed = line.trim();
+  if (!trimmed) return [];
+  try {
+    const data = JSON.parse(trimmed);
+    const calls = data.message?.tool_calls;
+    return Array.isArray(calls) ? (calls as ToolCallChunk[]) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -58,5 +73,19 @@ export function reasoningDeltaFromSseLine(line: string): string | null {
     return reasoning ? String(reasoning) : null;
   } catch {
     return null;
+  }
+}
+
+/** Extract streaming tool call deltas (OpenAI / OpenRouter / Gemini / DeepSeek) from an SSE line. */
+export function toolCallsDeltaFromSseLine(line: string): ToolCallChunk[] {
+  const trimmed = line.trim();
+  if (!trimmed || !trimmed.startsWith("data: ")) return [];
+  if (trimmed === "data: [DONE]") return [];
+  try {
+    const data = JSON.parse(trimmed.slice(6));
+    const calls = data.choices?.[0]?.delta?.tool_calls;
+    return Array.isArray(calls) ? (calls as ToolCallChunk[]) : [];
+  } catch {
+    return [];
   }
 }

@@ -65,23 +65,30 @@ export async function POST(req: NextRequest) {
   const maxResults = Math.min(parsed.data.maxResults ?? 8, 8);
   const batches: WebSearchApiResult[] = [];
 
-  const intent = evaluateWebSearchIntent(parsed.data.query, {
-    recentUserMessages: parsed.data.recentUserMessages,
-    force: parsed.data.force,
-  });
-
-  if (!intent.shouldSearch) {
-    return NextResponse.json({
-      batches: [],
-      skipped: true,
-      reason: intent.reason,
+  let targetQueries: string[];
+  if (parsed.data.queries?.length) {
+    // Model-driven agent tool calls supply explicit focused queries directly;
+    // do not gate or rewrite them through keyword heuristics.
+    targetQueries = Array.from(
+      new Set(parsed.data.queries.map((q) => q.trim()).filter(Boolean)),
+    ).slice(0, 3);
+  } else {
+    const intent = evaluateWebSearchIntent(parsed.data.query, {
+      recentUserMessages: parsed.data.recentUserMessages,
+      force: parsed.data.force,
     });
+
+    if (!intent.shouldSearch) {
+      return NextResponse.json({
+        batches: [],
+        skipped: true,
+        reason: intent.reason,
+      });
+    }
+    targetQueries = Array.from(
+      new Set(intent.queries.map(normalizeSearchQuery).filter(Boolean)),
+    ).slice(0, 2);
   }
-  // Derive search terms from the original request on the server. Do not let a
-  // client-supplied query array turn the entire prompt into a search string.
-  const targetQueries = Array.from(
-    new Set(intent.queries.map(normalizeSearchQuery).filter(Boolean)),
-  ).slice(0, 2);
 
   if (targetQueries.length === 0) {
     return NextResponse.json({

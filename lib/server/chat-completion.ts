@@ -9,6 +9,11 @@ import "server-only";
 
 import { buildChatSystemPrompt } from "@/lib/prompts";
 import {
+  buildAgentSystemPrompt,
+  parseToolArguments,
+  type AgentToolCall,
+} from "@/lib/agent/tools";
+import {
   buildChatMessagesForThinkingStage,
   type ThinkingStage,
 } from "@/lib/chat/thinking-mode";
@@ -30,8 +35,20 @@ import { inferChatKeySource } from "@/lib/chat/chat-key-context";
 import type { Locale } from "@/lib/i18n";
 
 export type ChatMessageInput = {
-  role: "user" | "assistant" | "system";
+  role: "user" | "assistant" | "system" | "tool";
   content: string | OpenAIContentPart[] | unknown;
+  tool_call_id?: string;
+  name?: string;
+  tool_calls?: AgentToolCall[];
+};
+
+export type ChatToolDefinitionInput = {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
 };
 
 /** Convert markdown data-URL images into multimodal parts; pass arrays through. */
@@ -115,7 +132,7 @@ export function prepareMessagesForThinking(
   messages: ChatMessageInput[],
   stage?: ThinkingStage,
   priorReasoning?: string,
-) {
+): ChatMessageInput[] {
   if (!stage) return messages;
 
   const history = messages.slice(0, -1).map((m) => ({
@@ -132,18 +149,69 @@ export function prepareMessagesForThinking(
   });
 
   // Keep vision parts on the final user turn so thinking models still see images.
-  return built.map((m, index) => {
-    if (index !== built.length - 1 || m.role !== "user") return m;
+  return built.map((m, index): ChatMessageInput => {
+    const role = (
+      m.role === "assistant" || m.role === "system" || m.role === "tool"
+        ? m.role
+        : "user"
+    ) as ChatMessageInput["role"];
+    if (index !== built.length - 1 || role !== "user") {
+      return { role, content: m.content };
+    }
     return {
-      ...m,
+      role,
       content: preserveMultimodalForThinking(last?.content, String(m.content)),
     };
   });
 }
 
+function toAnthropicMessagesWithTools(messages: ChatMessageInput[]) {
+  const out: { role: "user" | "assistant"; content: unknown }[] = [];
+  for (const m of messages) {
+    if (m.role === "system") continue;
+    if (m.role === "tool" && m.tool_call_id) {
+      const block = {
+        type: "tool_result",
+        tool_use_id: m.tool_call_id,
+        content: messageTextContent(m.content),
+      };
+      const prev = out[out.length - 1];
+      if (prev && prev.role === "user" && Array.isArray(prev.content)) {
+        (prev.content as unknown[]).push(block);
+      } else {
+        out.push({ role: "user", content: [block] });
+      }
+      continue;
+    }
+    if (m.role === "assistant" && m.tool_calls?.length) {
+      const blocks: unknown[] = [];
+      const text = messageTextContent(m.content);
+      if (text.trim()) blocks.push({ type: "text", text });
+      for (const call of m.tool_calls) {
+        blocks.push({
+          type: "tool_use",
+          id: call.id,
+          name: call.function.name,
+          input: parseToolArguments<Record<string, unknown>>(
+            call.function.arguments,
+          ),
+        });
+      }
+      out.push({ role: "assistant", content: blocks });
+      continue;
+    }
+    out.push({
+      role: m.role === "assistant" ? "assistant" : "user",
+      content: toAnthropicMultimodalContent(m.content),
+    });
+  }
+  return out;
+}
+
 export type OpenUpstreamParams = {
   model: string;
   messages: ChatMessageInput[];
+  tools?: ChatToolDefinitionInput[];
   thinkingStage?: ThinkingStage;
   priorReasoning?: string;
   documentWork?: boolean;
@@ -164,6 +232,7 @@ export async function openChatUpstreamStream(
   const {
     model: targetModel,
     messages,
+    tools,
     thinkingStage,
     priorReasoning,
     documentWork,
@@ -176,6 +245,7 @@ export async function openChatUpstreamStream(
     ollamaUrl,
     signal,
   } = params;
+  const hasTools = Boolean(tools && tools.length > 0);
   const upstreamSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(285_000)])
     : AbortSignal.timeout(285_000);
@@ -183,9 +253,16 @@ export async function openChatUpstreamStream(
   if (targetModel.startsWith("ollama/")) {
     const ollamaModelName = targetModel.replace("ollama/", "");
     const targetUrl = normalizeOllamaUrl(ollamaUrl);
-    const stage = thinkingStage;
+    const stage = hasTools ? undefined : thinkingStage;
     const dynamicSystemPrompt = [
-      buildSystemPrompt(targetModel, stage, locale, documentWork),
+      hasTools
+        ? buildAgentSystemPrompt({
+            modelId: targetModel,
+            locale,
+            documentWork,
+            includeTools: true,
+          })
+        : buildSystemPrompt(targetModel, stage, locale, documentWork),
       systemInstruction,
     ]
       .filter(Boolean)
@@ -200,6 +277,27 @@ export async function openChatUpstreamStream(
       messages: [
         { role: "system", content: dynamicSystemPrompt },
         ...annotated.map((m) => {
+          if (m.role === "tool") {
+            return {
+              role: "tool",
+              content: messageTextContent(m.content),
+              ...(m.name ? { tool_name: m.name } : {}),
+            };
+          }
+          if (m.role === "assistant" && m.tool_calls?.length) {
+            return {
+              role: "assistant",
+              content: messageTextContent(m.content),
+              tool_calls: m.tool_calls.map((call) => ({
+                function: {
+                  name: call.function.name,
+                  arguments: parseToolArguments<Record<string, unknown>>(
+                    call.function.arguments,
+                  ),
+                },
+              })),
+            };
+          }
           const ollama = toOllamaMessage(m.content);
           return {
             role: m.role,
@@ -208,8 +306,9 @@ export async function openChatUpstreamStream(
           };
         }),
       ],
+      ...(hasTools ? { tools } : {}),
       stream: true,
-      ...getOllamaGenerationControls(stage ?? null),
+      ...getOllamaGenerationControls(hasTools ? "native" : (stage ?? null)),
     };
 
     let response = await fetch(`${targetUrl}/api/chat`, {
@@ -286,10 +385,17 @@ export async function openChatUpstreamStream(
     };
   }
 
-  const stage = thinkingStage;
+  const stage = hasTools ? undefined : thinkingStage;
   const optimizedMessages = formatMessagesForProvider(messages);
   const dynamicSystemPrompt = [
-    buildSystemPrompt(targetModel, stage, locale, documentWork),
+    hasTools
+      ? buildAgentSystemPrompt({
+          modelId: targetModel,
+          locale,
+          documentWork,
+          includeTools: true,
+        })
+      : buildSystemPrompt(targetModel, stage, locale, documentWork),
     systemInstruction,
   ]
     .filter(Boolean)
@@ -299,12 +405,14 @@ export async function openChatUpstreamStream(
     : optimizedMessages;
 
   if (route.kind === "anthropic") {
-    const anthropicMessages = annotated
-      .filter((m) => m.role === "user" || m.role === "assistant")
-      .map((m) => ({
-        role: m.role === "assistant" ? "assistant" : "user",
-        content: toAnthropicMultimodalContent(m.content),
-      }));
+    const anthropicMessages = toAnthropicMessagesWithTools(annotated);
+    const anthropicTools = hasTools
+      ? tools!.map((t) => ({
+          name: t.function.name,
+          description: t.function.description,
+          input_schema: t.function.parameters,
+        }))
+      : undefined;
 
     const response = await fetch(route.url, {
       method: "POST",
@@ -317,6 +425,7 @@ export async function openChatUpstreamStream(
         model: route.model,
         system: dynamicSystemPrompt,
         messages: anthropicMessages,
+        ...(anthropicTools ? { tools: anthropicTools } : {}),
         max_tokens: 4096,
         stream: true,
       }),
@@ -351,6 +460,7 @@ export async function openChatUpstreamStream(
     body: JSON.stringify({
       model: route.model,
       messages: payloadMessages,
+      ...(hasTools ? { tools, tool_choice: "auto" } : {}),
       stream: true,
     }),
     signal: upstreamSignal,

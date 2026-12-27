@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
   const {
     messages,
     model: targetModel,
+    tools,
     customKeys,
     thinkingStage,
     priorReasoning,
@@ -100,6 +101,7 @@ export async function POST(req: NextRequest) {
     const { response } = await openChatUpstreamStream({
       model: targetModel,
       messages,
+      tools: contextSummary ? undefined : tools,
       thinkingStage: stage,
       priorReasoning: contextSummary ? undefined : priorReasoning,
       documentWork: contextSummary ? false : documentWork,

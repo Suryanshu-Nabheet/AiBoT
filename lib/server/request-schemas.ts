@@ -36,25 +36,49 @@ const customKeysSchema = z
 
 export const webSearchRequestSchema = z.object({
   query: z.string().trim().min(1).max(200_000),
+  /** Model-selected search queries executed directly without regex gating. */
+  queries: z.array(z.string().trim().min(1).max(300)).min(1).max(3).optional(),
   recentUserMessages: z.array(z.string().trim().max(1000)).max(10).optional(),
   force: z.boolean().optional(),
   maxResults: z.number().int().min(1).max(12).optional(),
+});
+
+const toolCallSchema = z.object({
+  id: z.string().trim().min(1).max(200),
+  type: z.literal("function"),
+  function: z.object({
+    name: z.string().trim().min(1).max(100),
+    arguments: z.string().max(20_000),
+  }),
+});
+
+const toolDefinitionSchema = z.object({
+  type: z.literal("function"),
+  function: z.object({
+    name: z.string().trim().min(1).max(100),
+    description: z.string().max(2_000),
+    parameters: z.record(z.unknown()),
+  }),
 });
 
 export const chatRequestSchema = z.object({
   messages: z
     .array(
       z.object({
-        role: z.enum(["user", "assistant"]),
+        role: z.enum(["user", "assistant", "tool"]),
         content: z.union([
           z.string().max(MAX_MESSAGE_LENGTH),
           z.array(contentPartSchema).min(1).max(32),
         ]),
+        tool_call_id: z.string().trim().min(1).max(200).optional(),
+        name: z.string().trim().min(1).max(100).optional(),
+        tool_calls: z.array(toolCallSchema).max(12).optional(),
       }),
     )
     .min(1)
     .max(MAX_HISTORY_MESSAGES),
   model: z.string().trim().min(1).max(200),
+  tools: z.array(toolDefinitionSchema).max(16).optional(),
   isThinking: z.boolean().optional(),
   documentWork: z.boolean().optional(),
   contextSummary: z.boolean().optional(),

@@ -7,12 +7,12 @@
 
 import { test, expect } from "@playwright/test";
 import {
+  mockAgentToolLoop,
   mockChatStream,
-  mockThinkingChatStream,
   mockWebSearchApi,
 } from "./helpers/mock-chat";
 
-test.describe("Autonomous web research", () => {
+test.describe("Agentic web search tool", () => {
   test("renders answer links as clean source previews with or without search", async ({
     page,
   }) => {
@@ -38,7 +38,9 @@ test.describe("Autonomous web research", () => {
     );
   });
 
-  test("does not search for a greeting automatically", async ({ page }) => {
+  test("never hits /api/web-search when the model chooses to answer directly", async ({
+    page,
+  }) => {
     await mockWebSearchApi(page);
     await mockChatStream(page, "Hello! How can I help you today?");
 
@@ -58,413 +60,162 @@ test.describe("Autonomous web research", () => {
 
     await expect(
       page.getByText(/hello! how can i help you today/i),
-    ).toBeVisible({
-      timeout: 15_000,
-    });
+    ).toBeVisible({ timeout: 15_000 });
     expect(webSearchRequests).toBe(0);
   });
 
-  test("automatically searches for fresh news without any approval prompt bar", async ({
+  test("executes model-chosen web_search queries in parallel and renders sources + citations", async ({
     page,
   }) => {
-    await mockWebSearchApi(page);
-    await mockChatStream(page, "Here are the latest OpenAI Sora updates.");
-
-    let webSearchRequests = 0;
-    page.on("request", (request) => {
-      if (
-        request.url().includes("/api/web-search") &&
-        request.method() === "POST"
-      ) {
-        webSearchRequests += 1;
-      }
-    });
-
-    await page.goto("/");
-    await page
-      .getByPlaceholder(/message aibot/i)
-      .fill("What are the latest OpenAI Sora updates?");
-    await page.getByRole("button", { name: /send message/i }).click();
-
-    await expect(
-      page.getByText(/here are the latest openai sora updates/i),
-    ).toBeVisible({ timeout: 15_000 });
-    expect(webSearchRequests).toBe(1);
-    await expect(page.getByRole("button", { name: /search web/i })).toHaveCount(
-      0,
-    );
-    await expect(page.getByText(/web search requested/i)).toHaveCount(0);
-  });
-
-  test("automatically combines Thinking and Web Search for a fresh comparison query", async ({
-    page,
-  }) => {
-    await mockWebSearchApi(page);
-
-    const events: string[] = [];
-    const chatBodies: {
-      thinkingStage?: string;
-      messages?: { role: string; content: unknown }[];
-    }[] = [];
-    await page.route("**/api/chat", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      const body = route
-        .request()
-        .postDataJSON() as (typeof chatBodies)[number];
-      chatBodies.push(body);
-      events.push(body.thinkingStage === "thinking" ? "thinking" : "final");
-      const responseText =
-        body.thinkingStage === "thinking"
-          ? "I’ll verify Region X’s latest update against live sources and compare it."
-          : "Region X's update takes effect this week ([source](https://example.com/news/region-x)).";
-      const sse = [
-        `data: ${JSON.stringify({ choices: [{ delta: { content: responseText } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n");
-      await route.fulfill({
-        status: 200,
-        contentType: "text/event-stream",
-        body: sse,
-      });
-    });
-
-    await page.goto("/");
-    await page
-      .getByPlaceholder(/message aibot/i)
-      .fill("Compare the latest news about Region X vs Region Y tradeoffs");
-    await page.getByRole("button", { name: /send message/i }).click();
-
-    await expect(page.getByText(/region x's update takes effect/i)).toBeVisible(
-      { timeout: 15_000 },
-    );
-    expect(chatBodies.map((body) => body.thinkingStage)).toEqual([
-      "thinking",
-      "final",
-    ]);
-    for (const body of chatBodies) {
-      const userMessage = body.messages?.find(
-        (message) => message.role === "user",
-      );
-      const content =
-        typeof userMessage?.content === "string"
-          ? userMessage.content
-          : JSON.stringify(userMessage?.content ?? "");
-      if (body.thinkingStage === "thinking") {
-        expect(content).not.toContain("WEB SEARCH EVIDENCE");
-      } else {
-        expect(content).toContain("WEB SEARCH EVIDENCE");
-        expect(content).toContain("Official update published today");
-        expect(content).toContain("https://example.com/news/region-x");
-      }
-    }
-
-    const thinkingToggle = page.getByRole("button", { name: /thinking/i });
-    await expect(thinkingToggle).toBeVisible();
-    await thinkingToggle.click();
-    await expect(
-      page.getByText(/I’ll verify Region X’s latest update/i),
-    ).toBeVisible();
-  });
-
-  test("silently runs web search after a Thinking plan requests live docs without asking approval", async ({
-    page,
-  }) => {
-    const events: string[] = [];
-    const chatBodies: { thinkingStage?: string; messages?: unknown[] }[] = [];
-    await page.route("**/api/chat", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      const body = route
-        .request()
-        .postDataJSON() as (typeof chatBodies)[number];
-      chatBodies.push(body);
-      const stage = body.thinkingStage;
-      events.push(stage === "thinking" ? "thinking" : "final");
-      const text =
-        stage === "thinking"
-          ? "I’ll verify the current official documentation and release notes before comparing these tools."
-          : "The official documentation supports this comparison.";
-      const sse = [
-        `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n");
-      await route.fulfill({
-        status: 200,
-        contentType: "text/event-stream",
-        body: sse,
-      });
-    });
+    let sentQueries: string[] = [];
     await page.route("**/api/web-search", async (route) => {
       if (route.request().method() !== "POST") {
         await route.continue();
         return;
       }
-      events.push("search");
-      const body = route.request().postDataJSON() as { query?: string };
+      const body = route.request().postDataJSON() as { queries?: string[] };
+      sentQueries = body.queries ?? [];
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          batches: [
-            {
-              query: body.query ?? "Alpha and Beta current documentation",
-              results: [
-                {
-                  title: "Official Comparison",
-                  href: "https://docs.example.com/compare",
-                  domain: "docs.example.com",
-                  brand: "generic",
-                  snippet: "Official documentation comparison evidence.",
-                },
-              ],
-            },
-          ],
+          batches: sentQueries.map((query) => ({
+            query,
+            status: "complete",
+            results: [
+              {
+                title: "Example News — Region X",
+                href: "https://example.com/news/region-x",
+                domain: "example.com",
+                brand: "generic",
+                snippet: "Dec 27, 2026 — Official update published today.",
+              },
+            ],
+          })),
         }),
       });
     });
 
-    await page.goto("/");
-    await page
-      .getByPlaceholder(/message aibot/i)
-      .fill(
-        "Think step by step and compare Alpha and Beta using the descriptions I provided.",
-      );
-    await page.getByRole("button", { name: /send message/i }).click();
-    await expect(
-      page.getByText("The official documentation supports this comparison."),
-    ).toBeVisible({ timeout: 15_000 });
-
-    expect(events).toEqual(["thinking", "search", "final"]);
-    await expect(page.getByRole("button", { name: /search web/i })).toHaveCount(
-      0,
-    );
-    const finalRequest = chatBodies.at(-1);
-    const userMessage = finalRequest?.messages?.find(
-      (message) =>
-        typeof message === "object" &&
-        message !== null &&
-        "role" in message &&
-        message.role === "user",
-    ) as { content?: unknown } | undefined;
-    const content =
-      typeof userMessage?.content === "string"
-        ? userMessage.content
-        : JSON.stringify(userMessage?.content ?? "");
-    expect(content).toContain("WEB SEARCH EVIDENCE");
-    expect(content).toContain("Official documentation comparison evidence.");
-  });
-
-  test("sends the original request for server-side focused query planning automatically", async ({
-    page,
-  }) => {
-    await mockThinkingChatStream(page, {
-      notes: "I will verify the current framework updates and compare them.",
-      answer: "I found the relevant framework details.",
-    });
-
-    let searchRequest = "";
-    let submittedUserMessage = "";
-    page.on("request", (request) => {
-      if (!request.url().includes("/api/chat") || request.method() !== "POST") {
-        return;
-      }
-      const body = request.postDataJSON() as {
-        messages?: { role: string; content: unknown }[];
-      };
-      const userMessage = body.messages?.find(
-        (message) => message.role === "user",
-      );
-      submittedUserMessage =
-        typeof userMessage?.content === "string"
-          ? userMessage.content
-          : JSON.stringify(userMessage?.content ?? "");
-    });
-    await page.route("**/api/web-search", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      searchRequest =
-        (route.request().postDataJSON() as { query?: string }).query ?? "";
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ batches: [] }),
-      });
-    });
-
-    const prompt =
-      "Please use web search to research the latest AI agent frameworks and compare Vercel AI SDK with LangGraph, then write a comprehensive recommendation report with code samples, citations, and a conclusion. Focus on the factual differences.";
-    await page.goto("/");
-    await page.getByPlaceholder(/message aibot/i).fill(prompt);
-    await page.getByRole("button", { name: /send message/i }).click();
-    await expect(
-      page.getByText("I found the relevant framework details."),
-    ).toBeVisible({ timeout: 15_000 });
-
-    expect(searchRequest).toBe(prompt);
-    expect(submittedUserMessage).toContain(prompt);
-  });
-
-  test("appends web search context to the user message and shows sources", async ({
-    page,
-  }) => {
-    await mockWebSearchApi(page);
-    await mockChatStream(
-      page,
-      "Summary grounded in search results: [Example News — Region X](https://example.com/news/region-x).",
-    );
-
-    const chatBodies: { messages?: { role: string; content: unknown }[] }[] =
-      [];
-    page.on("request", (request) => {
-      if (request.url().includes("/api/chat") && request.method() === "POST") {
-        chatBodies.push(request.postDataJSON() as (typeof chatBodies)[number]);
-      }
-    });
-
-    await page.goto("/");
-    const composer = page.getByPlaceholder(/message aibot/i);
-    await composer.fill("latest news about Region X");
-    await page.getByRole("button", { name: /send message/i }).click();
-
-    await expect(page.getByTestId("web-search-trace")).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(
-      page.getByTestId("web-search-trace").getByText(/example news/i),
-    ).toBeVisible();
-    await expect(
-      page.locator('[data-source-link="row"]').filter({
-        hasText: "Example News — Region X",
-      }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/summary grounded in search results/i),
-    ).toBeVisible({ timeout: 15_000 });
-    const citation = page.locator(
-      'a[data-source-link="inline"][title^="Example News"][href="https://example.com/news/region-x"]',
-    );
-    await expect(citation).toContainText("Example News");
-    await expect(citation).toContainText("example.com");
-    await expect(citation).toHaveAttribute("target", "_blank");
-
-    expect(chatBodies.length).toBeGreaterThan(0);
-    const last = chatBodies.at(-1);
-    const userMessage = last?.messages?.find((m) => m.role === "user");
-    const content =
-      typeof userMessage?.content === "string"
-        ? userMessage.content
-        : JSON.stringify(userMessage?.content ?? "");
-
-    expect(content).toContain("WEB SEARCH EVIDENCE");
-    expect(content).toContain("Official update published today");
-    expect(content).toContain("latest news about Region X");
-    expect(content.indexOf("latest news about Region X")).toBeLessThan(
-      content.indexOf("WEB SEARCH EVIDENCE"),
-    );
-  });
-
-  test("auto-searches and thinks for 'news of ai' and resolves stale follow-ups to the topic", async ({
-    page,
-  }) => {
-    const searchPayloads: { query?: string; recentUserMessages?: string[] }[] =
-      [];
-    await page.route("**/api/web-search", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      const body = route.request().postDataJSON() as {
-        query?: string;
-        recentUserMessages?: string[];
-      };
-      searchPayloads.push(body);
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          batches: [
-            {
-              query: "news of ai 2026",
-              results: [
-                {
-                  title: "Latest AI News Today",
-                  href: "https://example.com/ai-news-2026",
-                  domain: "example.com",
-                  brand: "generic",
-                  snippet: "Dec 27, 2026 — Major AI updates announced today.",
-                },
-              ],
-            },
-          ],
-        }),
-      });
-    });
-
-    await mockThinkingChatStream(page, {
-      notes: "I will summarize the latest AI news using the fresh sources.",
-      answer:
-        "Here is the latest AI news ([Latest AI News Today](https://example.com/ai-news-2026)).",
+    await mockAgentToolLoop(page, {
+      reasoning: "I need current sources before answering.",
+      toolCalls: [
+        {
+          id: "call_news",
+          name: "web_search",
+          args: {
+            queries: ["AI news December 2026", "major AI releases 2026"],
+          },
+        },
+      ],
+      finalAnswer:
+        "Summary grounded in search results: [Example News — Region X](https://example.com/news/region-x).",
     });
 
     await page.goto("/");
     await page.getByPlaceholder(/message aibot/i).fill("news of ai");
     await page.getByRole("button", { name: /send message/i }).click();
 
-    await expect(page.getByText(/here is the latest ai news/i)).toBeVisible({
-      timeout: 15_000,
-    });
-    expect(searchPayloads.length).toBe(1);
-    expect(searchPayloads[0]?.query).toBe("news of ai");
-
-    await page
-      .getByPlaceholder(/send follow-up/i)
-      .fill("these are very very old news do web search");
-    await page.getByRole("button", { name: /send message/i }).click();
-
-    await expect(page.getByText(/here is the latest ai news/i)).toHaveCount(2, {
-      timeout: 15_000,
-    });
-    expect(searchPayloads.length).toBe(2);
-    expect(searchPayloads[1]?.recentUserMessages).toContain("news of ai");
-  });
-
-  test("executes an explicit web search request immediately with zero approval prompt", async ({
-    page,
-  }) => {
-    await mockWebSearchApi(page);
-    await mockChatStream(
-      page,
-      "Suryanshu Nabheet is the founder and creator of AiBoT.",
-    );
-
-    await page.goto("/");
-    const composer = page.getByPlaceholder(/message aibot/i);
-    await composer.fill(
-      "find more info of your founder do web search and get more context",
-    );
-    await page.getByRole("button", { name: /send message/i }).click();
-
-    await expect(page.getByRole("button", { name: /search web/i })).toHaveCount(
-      0,
-    );
     await expect(page.getByTestId("web-search-trace")).toBeVisible({
       timeout: 15_000,
     });
+    expect(sentQueries).toEqual([
+      "AI news December 2026",
+      "major AI releases 2026",
+    ]);
     await expect(
-      page.getByText(/suryanshu nabheet is the founder/i),
+      page
+        .locator('[data-source-link="row"]')
+        .filter({
+          hasText: "Example News — Region X",
+        })
+        .first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/summary grounded in search results/i),
     ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: /search web/i })).toHaveCount(
+      0,
+    );
+  });
+
+  test("executes fetch_page tool calls and passes the page text back to the model", async ({
+    page,
+  }) => {
+    let seenPageText = "";
+    await page.route("**/api/tools/fetch-page", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          url: "https://example.com/release-notes",
+          text: "Release 2.0 adds native parallel tool execution.",
+        }),
+      });
+    });
+
+    await page.route("**/api/chat", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      const body = route.request().postDataJSON() as {
+        messages?: { role: string; content: string }[];
+      };
+      const toolMsg = body.messages?.find((m) => m.role === "tool");
+      if (!toolMsg) {
+        await route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "fetch_1",
+                      type: "function",
+                      function: {
+                        name: "fetch_page",
+                        arguments: JSON.stringify({
+                          url: "https://example.com/release-notes",
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          })}\n\ndata: [DONE]\n\n`,
+        });
+        return;
+      }
+      seenPageText = toolMsg.content;
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: `data: ${JSON.stringify({
+          choices: [
+            {
+              delta: {
+                content:
+                  "Release 2.0 introduces native parallel tool execution.",
+              },
+            },
+          ],
+        })}\n\ndata: [DONE]\n\n`,
+      });
+    });
+
+    await page.goto("/");
+    await page
+      .getByPlaceholder(/message aibot/i)
+      .fill("Read https://example.com/release-notes and summarize it.");
+    await page.getByRole("button", { name: /send message/i }).click();
+
+    await expect(
+      page.getByText(/release 2.0 introduces native parallel tool execution/i),
+    ).toBeVisible({ timeout: 15_000 });
+    expect(seenPageText).toContain("native parallel tool execution");
   });
 });

@@ -122,6 +122,8 @@ export function anthropicToOpenAISSE(
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let buffer = "";
+  const toolIndexByBlock = new Map<number, number>();
+  let nextToolIndex = 0;
 
   return new ReadableStream({
     async start(controller) {
@@ -142,6 +144,58 @@ export function anthropicToOpenAISSE(
             try {
               const event = JSON.parse(raw);
               if (
+                event.type === "content_block_start" &&
+                event.content_block?.type === "tool_use"
+              ) {
+                const idx = nextToolIndex++;
+                toolIndexByBlock.set(event.index, idx);
+                const openaiChunk = {
+                  choices: [
+                    {
+                      delta: {
+                        tool_calls: [
+                          {
+                            index: idx,
+                            id: event.content_block.id,
+                            type: "function",
+                            function: {
+                              name: event.content_block.name,
+                              arguments: "",
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                };
+                controller.enqueue(
+                  encoder.encode(`data: ${JSON.stringify(openaiChunk)}\n\n`),
+                );
+              } else if (
+                event.type === "content_block_delta" &&
+                event.delta?.type === "input_json_delta"
+              ) {
+                const idx = toolIndexByBlock.get(event.index) ?? 0;
+                const openaiChunk = {
+                  choices: [
+                    {
+                      delta: {
+                        tool_calls: [
+                          {
+                            index: idx,
+                            function: {
+                              arguments: event.delta.partial_json || "",
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                };
+                controller.enqueue(
+                  encoder.encode(`data: ${JSON.stringify(openaiChunk)}\n\n`),
+                );
+              } else if (
                 event.type === "content_block_delta" &&
                 event.delta?.type === "text_delta"
               ) {

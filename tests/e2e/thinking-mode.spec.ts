@@ -6,88 +6,29 @@
  */
 
 import { test, expect } from "@playwright/test";
-import { mockThinkingChatStream } from "./helpers/mock-chat";
+import { mockAgentToolLoop, mockThinkingChatStream } from "./helpers/mock-chat";
 
-test.describe("Autonomous thinking harness", () => {
-  test("automatically runs two-stage Thinking for a complex request with no manual toggle or prompt bar", async ({
+test.describe("Model-driven agent harness", () => {
+  test("passes tool definitions and lets the model answer directly without forced thinking or search", async ({
     page,
   }) => {
-    const stages: string[] = [];
+    const requests: {
+      tools?: { function: { name: string } }[];
+      messages?: { role: string; content: unknown }[];
+    }[] = [];
+
     await page.route("**/api/chat", async (route) => {
       if (route.request().method() !== "POST") {
         await route.continue();
         return;
       }
-      const body = route.request().postDataJSON() as { thinkingStage?: string };
-      stages.push(body.thinkingStage ?? "single");
-      const text =
-        body.thinkingStage === "thinking"
-          ? "I will compare the requested criteria and weigh the tradeoffs."
-          : "Architecture B is the best fit based on the stated priorities.";
-      const sse = [
-        `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n");
-      await route.fulfill({
-        status: 200,
-        contentType: "text/event-stream",
-        body: sse,
-      });
-    });
-
-    await page.goto("/");
-    await page
-      .getByPlaceholder(/message aibot/i)
-      .fill(
-        "Design a migration plan that meets cost, performance, security, and rollback constraints.",
+      requests.push(
+        route.request().postDataJSON() as (typeof requests)[number],
       );
-    await page.getByRole("button", { name: /send message/i }).click();
-
-    await expect(
-      page.getByText(
-        "Architecture B is the best fit based on the stated priorities.",
-      ),
-    ).toBeVisible({ timeout: 15_000 });
-    expect(stages).toEqual(["thinking", "final"]);
-    await expect(
-      page.getByRole("button", { name: /enable thinking/i }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: /continue without/i }),
-    ).toHaveCount(0);
-    expect(
-      await page.evaluate(() => localStorage.getItem("aibot_thinking_enabled")),
-    ).toBeNull();
-  });
-
-  test("always runs two-stage Thinking before replying even on a short greeting", async ({
-    page,
-  }) => {
-    const stages: string[] = [];
-    await page.route("**/api/chat", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      const body = route.request().postDataJSON() as { thinkingStage?: string };
-      stages.push(body.thinkingStage ?? "single");
-      const text =
-        body.thinkingStage === "thinking"
-          ? "I will greet the user warmly and offer help."
-          : "Hi there! How can I help today?";
       await route.fulfill({
         status: 200,
         contentType: "text/event-stream",
-        body: [
-          `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}`,
-          "",
-          "data: [DONE]",
-          "",
-          "",
-        ].join("\n"),
+        body: `data: ${JSON.stringify({ choices: [{ delta: { content: "Hi there! How can I help today?" } }] })}\n\ndata: [DONE]\n\n`,
       });
     });
 
@@ -98,10 +39,127 @@ test.describe("Autonomous thinking harness", () => {
     await expect(page.getByText(/hi there! how can i help today/i)).toBeVisible(
       { timeout: 15_000 },
     );
-    expect(stages).toEqual(["thinking", "final"]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.tools?.map((t) => t.function.name)).toEqual([
+      "web_search",
+      "fetch_page",
+      "search_memory",
+    ]);
+    await expect(page.getByRole("button", { name: /thinking/i })).toHaveCount(
+      0,
+    );
+  });
+
+  test("renders native reasoning_content separately and auto-collapses when the answer starts", async ({
+    page,
+  }) => {
+    await mockThinkingChatStream(page, {
+      notes: "Weighing tradeoffs across cost, latency, and maintainability.",
+      answer:
+        "Option A wins on cost and maintainability while keeping latency low.",
+    });
+
+    await page.goto("/");
+    await page
+      .getByPlaceholder(/message aibot/i)
+      .fill("Evaluate Option A versus Option B.");
+    await page.getByRole("button", { name: /send message/i }).click();
+
     await expect(
-      page.getByRole("button", { name: /thinking/i }),
-    ).toHaveAttribute("aria-expanded", "false");
+      page.getByText(/option a wins on cost and maintainability/i),
+    ).toBeVisible({ timeout: 15_000 });
+    const thinkingToggle = page.getByRole("button", { name: /thinking/i });
+    await expect(thinkingToggle).toBeVisible();
+    await expect(thinkingToggle).toHaveAttribute("aria-expanded", "false");
+    await thinkingToggle.click();
+    await expect(
+      page.getByText(/weighing tradeoffs across cost/i),
+    ).toBeVisible();
+  });
+
+  test("executes search_memory tool calls from browser-local profile and returns context to the model", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "aibot-user-guidance-v1",
+        JSON.stringify([
+          {
+            id: "mem-1",
+            kind: "memory",
+            content: "I am building a React dashboard with TypeScript.",
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+        ]),
+      );
+    });
+
+    let toolResultSeen = "";
+    await page.route("**/api/chat", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      const body = route.request().postDataJSON() as {
+        messages?: { role: string; content: string }[];
+      };
+      const toolMsg = body.messages?.find((m) => m.role === "tool");
+      if (!toolMsg) {
+        await route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "mem_call_1",
+                      type: "function",
+                      function: {
+                        name: "search_memory",
+                        arguments: JSON.stringify({ query: "React dashboard" }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          })}\n\ndata: [DONE]\n\n`,
+        });
+        return;
+      }
+      toolResultSeen = toolMsg.content;
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: `data: ${JSON.stringify({
+          choices: [
+            {
+              delta: {
+                content:
+                  "Continuing your React and TypeScript dashboard project.",
+              },
+            },
+          ],
+        })}\n\ndata: [DONE]\n\n`,
+      });
+    });
+
+    await page.goto("/");
+    await page
+      .getByPlaceholder(/message aibot/i)
+      .fill("Let's continue my project.");
+    await page.getByRole("button", { name: /send message/i }).click();
+
+    await expect(
+      page.getByText(/continuing your react and typescript dashboard/i),
+    ).toBeVisible({ timeout: 15_000 });
+    expect(toolResultSeen).toContain(
+      "I am building a React dashboard with TypeScript.",
+    );
   });
 
   test("does not show manual Thinking or Web Search toggles inside the model selector", async ({
@@ -114,293 +172,63 @@ test.describe("Autonomous thinking harness", () => {
     await expect(page.getByText(/^web search$/i)).toHaveCount(0);
   });
 
-  test("compacts long chat history and includes the saved summary in the next model request", async ({
+  test("runs parallel web_search and search_memory tool calls in one round", async ({
     page,
   }) => {
-    const oldMessages = Array.from({ length: 40 }, (_, index) => ({
-      id: `old-${index}`,
-      role: index % 2 === 0 ? "user" : "assistant",
-      content:
-        index === 0
-          ? "We decided the dashboard accent must be indigo."
-          : `Conversation detail ${index}.`,
-    }));
-    await page.addInitScript((messages) => {
-      localStorage.setItem(
-        "conversations",
-        JSON.stringify({
-          "long-context-chat": {
-            id: "long-context-chat",
-            title: "Long context",
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            messages,
-          },
+    let searchCalls = 0;
+    await page.route("**/api/web-search", async (route) => {
+      searchCalls += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          batches: [
+            {
+              query: "AI news December 2026",
+              status: "complete",
+              results: [
+                {
+                  title: "Latest AI Briefing",
+                  href: "https://example.com/ai-briefing",
+                  domain: "example.com",
+                  brand: "generic",
+                  snippet: "Dec 27, 2026 — Major AI news briefing.",
+                },
+              ],
+            },
+          ],
         }),
-      );
-    }, oldMessages);
-
-    const requests: {
-      contextSummary?: boolean;
-      messages?: { role: string; content: unknown }[];
-    }[] = [];
-    await page.route("**/api/chat", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      const body = route.request().postDataJSON() as (typeof requests)[number];
-      requests.push(body);
-      const content = body.contextSummary
-        ? "The user is building a dashboard and chose indigo as its accent. The current chat concerns preserving that decision across long sessions."
-        : "The retained dashboard accent is indigo.";
-      const sse = [
-        `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n");
-      await route.fulfill({
-        status: 200,
-        contentType: "text/event-stream",
-        body: sse,
       });
     });
 
-    await page.goto("/chat/long-context-chat");
-    const composer = page.getByPlaceholder(/send follow-up/i);
-    await composer.fill("What accent did we choose?");
-    await page.getByRole("button", { name: /send message/i }).click();
-    await expect(
-      page.getByText("The retained dashboard accent is indigo.").first(),
-    ).toBeVisible({ timeout: 15_000 });
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          localStorage
-            .getItem("conversations")
-            ?.includes("The user is building a dashboard"),
-        ),
-      )
-      .toBe(true);
-
-    await composer.fill("Remind me of the accent color.");
-    await page.getByRole("button", { name: /send message/i }).click();
-    await expect(
-      page.getByText("The retained dashboard accent is indigo.").last(),
-    ).toBeVisible({
-      timeout: 15_000,
-    });
-
-    expect(requests.some((request) => request.contextSummary)).toBe(true);
-    const finalChatRequest = requests
-      .filter((request) => !request.contextSummary)
-      .at(-1);
-    const finalUserMessage = finalChatRequest?.messages
-      ?.filter((message) => message.role === "user")
-      .at(-1);
-    const serialized =
-      typeof finalUserMessage?.content === "string"
-        ? finalUserMessage.content
-        : JSON.stringify(finalUserMessage?.content ?? "");
-    expect(serialized).toContain("CHAT CONTINUITY SUMMARY");
-    expect(serialized).toContain("chose indigo");
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          localStorage.getItem("conversations")?.includes("contextSummary"),
-        ),
-      )
-      .toBe(true);
-  });
-
-  test("includes relevant user context saved from a prior session in the model request", async ({
-    page,
-  }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem(
-        "aibot-shared-chat-memory-v1",
-        JSON.stringify([
-          {
-            id: "prior-react-chat",
-            title: "React dashboard",
-            updatedAt: new Date().toISOString(),
-            messages: [
-              "I am building a React dashboard with TypeScript and Tailwind.",
-            ],
-          },
-        ]),
-      );
-    });
-
-    const chatBodies: {
-      userContext?: string;
-      messages?: { role: string; content: unknown }[];
-    }[] = [];
-    await page.route("**/api/chat", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      chatBodies.push(
-        route.request().postDataJSON() as (typeof chatBodies)[number],
-      );
-      const sse = [
-        `data: ${JSON.stringify({ choices: [{ delta: { content: "I will continue the dashboard work." } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n");
-      await route.fulfill({
-        status: 200,
-        contentType: "text/event-stream",
-        body: sse,
-      });
+    await mockAgentToolLoop(page, {
+      reasoning: "I should look up current AI news and check user preferences.",
+      toolCalls: [
+        {
+          id: "call_ws",
+          name: "web_search",
+          args: { queries: ["AI news December 2026"] },
+        },
+        {
+          id: "call_mem",
+          name: "search_memory",
+          args: { query: "AI news format" },
+        },
+      ],
+      finalAnswer:
+        "Here is today's briefing ([Latest AI Briefing](https://example.com/ai-briefing)).",
     });
 
     await page.goto("/");
     await page
       .getByPlaceholder(/message aibot/i)
-      .fill("Continue the React dashboard we discussed.");
-    await page.getByRole("button", { name: /send message/i }).click();
-    await expect(
-      page.getByText(/i will continue the dashboard work/i),
-    ).toBeVisible({ timeout: 15_000 });
-
-    const userContent = chatBodies[0]?.messages?.find(
-      (message) => message.role === "user",
-    )?.content;
-    const serializedUser =
-      typeof userContent === "string"
-        ? userContent
-        : JSON.stringify(userContent ?? "");
-    expect(serializedUser).toBe("Continue the React dashboard we discussed.");
-    const userContext = chatBodies[0]?.userContext ?? "";
-    expect(userContext).toContain("<user_context");
-    expect(userContext).toContain(
-      "I am building a React dashboard with TypeScript and Tailwind.",
-    );
-  });
-
-  test("renders planning summary separately from the final answer and auto-collapses when done", async ({
-    page,
-  }) => {
-    await mockThinkingChatStream(page, {
-      notes:
-        "I’ll explain the tradeoffs step by step and recommend the strongest option.",
-      answer:
-        "Option A wins on cost and maintainability while keeping latency low.",
-    });
-    await page.goto("/");
-
-    const composer = page.getByPlaceholder(/message aibot/i);
-    await composer.fill(
-      "Think carefully and evaluate Option A versus Option B across cost, latency, and maintainability.",
-    );
+      .fill("what's happening in AI?");
     await page.getByRole("button", { name: /send message/i }).click();
 
-    await expect(
-      page.getByText(/option a wins on cost and maintainability/i),
-    ).toBeVisible({ timeout: 15_000 });
-    const thinkingToggle = page.getByRole("button", { name: /thinking/i });
-    await expect(thinkingToggle).toBeVisible();
-    await expect(thinkingToggle).toHaveAttribute("aria-expanded", "false");
-    await thinkingToggle.click();
-    await expect(
-      page.getByText(/explain the tradeoffs step by step/i),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/private planning notes|aibot-planning-context/i),
-    ).toHaveCount(0);
-  });
-
-  test("keeps identity planning grounded and removes a copied panel from the answer", async ({
-    page,
-  }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem(
-        "aibot-user-guidance-v1",
-        JSON.stringify([
-          {
-            id: "user-name",
-            kind: "memory",
-            content: "My name is Suryanshu Nabheet.",
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-        ]),
-      );
-    });
-
-    const requests: {
-      thinkingStage?: string;
-      userContext?: string;
-      messages?: { role: string; content: unknown }[];
-    }[] = [];
-    const leakedPanel = [
-      "Thinking Panel",
-      "",
-      "- Request: Identify the user.",
-      "- Approach: Use the user-shared profile detail.",
-      "- Evidence: The user's name is Suryanshu Nabheet.",
-      "- Uncertainty: None.",
-      "",
-      "---",
-      "",
-      "I am Suryanshu Nabheet.",
-    ].join("\n");
-    await page.route("**/api/chat", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      const request = route
-        .request()
-        .postDataJSON() as (typeof requests)[number];
-      requests.push(request);
-      const responseText =
-        request.thinkingStage === "thinking"
-          ? 'The user asked "who am i". I should lead with "Thinking Panel", then state their name from saved profile context.'
-          : requests.filter((item) => item.thinkingStage === "final").length ===
-              1
-            ? leakedPanel
-            : "I am Suryanshu Nabheet.";
-      const body = [
-        `data: ${JSON.stringify({ choices: [{ delta: { content: responseText } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n");
-      await route.fulfill({
-        status: 200,
-        contentType: "text/event-stream",
-        body,
-      });
-    });
-
-    await page.goto("/");
-    await page
-      .getByPlaceholder(/message aibot/i)
-      .fill("Think carefully and tell me who am i");
-    await page.getByRole("button", { name: /send message/i }).click();
-
-    await expect(page.getByText("I am Suryanshu Nabheet.")).toBeVisible({
+    await expect(page.getByText(/here is today's briefing/i)).toBeVisible({
       timeout: 15_000,
     });
-    await expect(
-      page.getByText(/Thinking Panel/).filter({ visible: true }),
-    ).toHaveCount(0);
-    await page.getByRole("button", { name: /thinking/i }).click();
-    await expect(page.getByText(/who am i/i).last()).toBeVisible();
-    expect(requests.map((request) => request.thinkingStage)).toEqual([
-      "thinking",
-      "final",
-    ]);
-    expect(requests[0]?.userContext ?? "").toContain(
-      "My name is Suryanshu Nabheet.",
-    );
+    expect(searchCalls).toBe(1);
+    await expect(page.getByTestId("web-search-trace")).toBeVisible();
   });
 });

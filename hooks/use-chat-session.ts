@@ -29,18 +29,24 @@ import {
 import { buildMemoryHarness } from "@/lib/chat/memory-harness";
 import { isSharedChatMemoryEnabled } from "@/lib/chat/shared-chat-memory";
 import {
-  routeTurnCapabilities,
-  shouldRunSilentPlanResearch,
-} from "@/lib/chat/autonomous-router";
+  AGENT_TOOLS,
+  buildAgentSystemPrompt,
+  finalizeToolCalls,
+  MAX_AGENT_ROUNDS,
+  mergeToolCallChunks,
+  parseToolArguments,
+  type AgentToolCall,
+  type AgentToolMessage,
+} from "@/lib/agent/tools";
+import { executeAgentToolCalls } from "@/lib/agent/execute-tools";
 import {
   loadConversationMessages,
   resolveConversationPersistId,
 } from "@/lib/chat/load-conversation-messages";
-import { runWebSearchForTurn } from "@/lib/web-search/client";
-import { planWebSearchQueries } from "@/lib/web-search/query";
-import { evaluateWebSearchIntent } from "@/lib/web-search/intent";
-import { buildRunningWebSearchTrace } from "@/lib/web-search/trace";
-import type { WebSearchTrace } from "@/lib/web-search/types";
+import type {
+  WebSearchApiResult,
+  WebSearchTrace,
+} from "@/lib/web-search/types";
 import { sanitizeCustomKeysForRequest } from "@/lib/chat/sanitize-custom-keys";
 import { postOllamaChat } from "@/lib/chat/ollama-url";
 import { getOllamaGenerationControls } from "@/lib/chat/ollama-generation-controls";
@@ -49,11 +55,12 @@ import {
   deltaFromSseLine,
   reasoningDeltaFromOllamaLine,
   reasoningDeltaFromSseLine,
+  toolCallsDeltaFromSseLine,
+  toolCallsFromOllamaLine,
 } from "@/lib/chat/stream-delta";
 import { useExecutionContext } from "@/contexts/execution-context";
 import { ExecutionType } from "@/hooks/useExecution";
 import { Message, Role } from "@/lib/types";
-import { buildChatSystemPrompt } from "@/lib/prompts";
 import { mapMessagesForModelHistory } from "@/lib/chat/message-history";
 import { isDocumentWorkRequest } from "@/lib/chat/document-work";
 import {
@@ -62,20 +69,7 @@ import {
   toOllamaMessage,
   type ChatAttachment,
 } from "@/lib/chat/attachments";
-import {
-  buildChatMessagesForThinkingStage,
-  buildStage2PriorReasoning,
-  cleanThinkingText,
-  finalizeStage1Attempts,
-  MAX_THINKING_ANSWER_RETRIES,
-  MAX_THINKING_NOTE_RETRIES,
-  reconcileTwoStageThinking,
-  sanitizeAssistantStreamField,
-  resolveThinkingPanelNotes,
-  shouldRetryThinkingAnswer,
-  shouldRetryThinkingNotes,
-  type ThinkingStage,
-} from "@/lib/chat/thinking-mode";
+import { sanitizeAssistantStreamField } from "@/lib/chat/thinking-mode";
 import {
   getConversationPersistId,
   shouldRegisterExecutionForSession,
@@ -312,81 +306,33 @@ export function useChatSession({
     [setModelId],
   );
 
-  const processStream = async (
+  const streamAgentRound = async (
     response: globalThis.Response,
-    isThinkingRequested: boolean = false,
-    isOllama: boolean = false,
-    options?: {
-      finalize?: boolean;
-      tempId?: string;
-      /** Which message field streaming deltas update (default: content). */
-      streamField?: "content" | "thinkingText";
-      /** Thinking stage 2 may be empty; reconcile instead of showing a stream error. */
-      allowEmptyContent?: boolean;
-      requestId?: number;
-      webSearchTrace?: WebSearchTrace;
-      userQuery?: string;
-    },
-  ) => {
-    const finalize = options?.finalize ?? true;
-    const requestId = options?.requestId;
-    const isCurrentRequest = () =>
-      requestId === undefined || requestSequenceRef.current === requestId;
+    isOllama: boolean,
+    tempId: string,
+    requestId: number,
+    priorThinking: string,
+  ): Promise<{
+    content: string;
+    thinking: string;
+    toolCalls: AgentToolCall[];
+  }> => {
+    const isCurrentRequest = () => requestSequenceRef.current === requestId;
     if (!response.ok || !response.body) {
-      if (finalize && isCurrentRequest()) setIsLoading(false);
-      return "";
-    }
-
-    const tempId = options?.tempId ?? `ai-${Date.now()}`;
-    const shouldCreatePlaceholder = !options?.tempId;
-    if (shouldCreatePlaceholder) {
-      setMessages((prev) => {
-        const next: Message[] = [
-          ...prev,
-          {
-            id: tempId,
-            role: Role.Assistant,
-            content: "",
-            isThinkingRequested,
-            webSearchTrace: options?.webSearchTrace,
-          },
-        ];
-        if (conversationPersistId) {
-          queueConversationPersist(conversationPersistId, next, locale);
-        }
-        return next;
-      });
-    } else {
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === tempId
-            ? {
-                ...m,
-                isThinkingRequested,
-                ...(options?.webSearchTrace
-                  ? { webSearchTrace: options.webSearchTrace }
-                  : {}),
-              }
-            : m,
-        ),
-      );
+      return { content: "", thinking: priorThinking, toolCalls: [] };
     }
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let accumulated = "";
-    let reasoningAccumulated = "";
+    let accumulatedContent = "";
+    let accumulatedThinking = priorThinking;
+    const toolCallMap = new Map<number, AgentToolCall>();
     let buffer = "";
     let updateCounter = 0;
-    const UPDATE_BATCH_SIZE = 3; // Smaller batch for smoother UI
 
     const consumeBufferedLines = (flushRemainder: boolean) => {
       const lines = buffer.split("\n");
-      if (flushRemainder) {
-        buffer = "";
-      } else {
-        buffer = lines.pop() || "";
-      }
+      buffer = flushRemainder ? "" : lines.pop() || "";
 
       for (const line of lines) {
         const trimmedLine = line.trim();
@@ -395,50 +341,51 @@ export function useChatSession({
         const reasoningDelta = isOllama
           ? reasoningDeltaFromOllamaLine(trimmedLine)
           : reasoningDeltaFromSseLine(trimmedLine);
-        const delta = isOllama
+        if (reasoningDelta) accumulatedThinking += reasoningDelta;
+
+        const contentDelta = isOllama
           ? deltaFromOllamaLine(trimmedLine)
           : deltaFromSseLine(trimmedLine);
-        if (streamField === "thinkingText") {
-          if (reasoningDelta) accumulated += reasoningDelta;
-          if (delta) accumulated += delta;
-        } else {
-          if (reasoningDelta) reasoningAccumulated += reasoningDelta;
-          if (delta) accumulated += delta;
+        if (contentDelta) accumulatedContent += contentDelta;
+
+        const callChunks = isOllama
+          ? toolCallsFromOllamaLine(trimmedLine)
+          : toolCallsDeltaFromSseLine(trimmedLine);
+        if (callChunks.length > 0) {
+          mergeToolCallChunks(toolCallMap, callChunks);
         }
       }
     };
 
-    const streamField = options?.streamField ?? "content";
-
-    const pushContentToUi = () => {
+    const pushProgress = () => {
       if (!isCurrentRequest()) return;
-      const live = sanitizeAssistantStreamField(
-        streamField,
-        accumulated,
-        false,
-        {
-          thinkingMode: isThinkingRequested,
-        },
-      );
-      const liveReasoning =
-        streamField === "content" && reasoningAccumulated
-          ? sanitizeAssistantStreamField(
-              "thinkingText",
-              reasoningAccumulated,
-              false,
-              { thinkingMode: true },
-            )
-          : "";
+      const liveContent = accumulatedContent
+        ? sanitizeAssistantStreamField("content", accumulatedContent, false, {
+            thinkingMode: Boolean(accumulatedThinking),
+          })
+        : "";
+      const liveThinking = accumulatedThinking
+        ? sanitizeAssistantStreamField(
+            "thinkingText",
+            accumulatedThinking,
+            false,
+            { thinkingMode: true },
+          )
+        : "";
+      if (liveContent && !liveContent.startsWith(" ")) {
+        setTurnPhase("generating");
+      } else if (liveThinking) {
+        setTurnPhase("thinking");
+      }
       setMessages((prev) => {
         if (!isCurrentRequest()) return prev;
         const next = prev.map((m) =>
           m.id === tempId
             ? {
                 ...m,
-                [streamField]: live,
-                ...(liveReasoning ? { thinkingText: liveReasoning } : {}),
-                isThinkingRequested:
-                  isThinkingRequested || Boolean(liveReasoning),
+                ...(liveContent ? { content: liveContent } : {}),
+                ...(liveThinking ? { thinkingText: liveThinking } : {}),
+                isThinkingRequested: Boolean(liveThinking),
               }
             : m,
         );
@@ -450,216 +397,54 @@ export function useChatSession({
       });
     };
 
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        buffer += decoder.decode(value, { stream: !done });
-        consumeBufferedLines(false);
-
-        updateCounter++;
-        if (updateCounter >= UPDATE_BATCH_SIZE) {
-          updateCounter = 0;
-          pushContentToUi();
-        }
-
-        if (done) {
-          consumeBufferedLines(true);
-          break;
-        }
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      consumeBufferedLines(false);
+      updateCounter += 1;
+      if (updateCounter >= 3) {
+        updateCounter = 0;
+        pushProgress();
       }
-
-      const hasRawText = accumulated.trim().length > 0;
-      const sanitized = hasRawText
-        ? sanitizeAssistantStreamField(streamField, accumulated, true, {
-            thinkingMode: isThinkingRequested,
-          })
-        : "";
-      const sanitizedReasoning =
-        streamField === "content" && reasoningAccumulated.trim().length > 0
-          ? sanitizeAssistantStreamField(
-              "thinkingText",
-              reasoningAccumulated,
-              true,
-              { thinkingMode: true },
-            )
-          : "";
-      const hasText = sanitized.trim().length > 0;
-
-      const finalizeMessage = (message: Message): Message => {
-        if (message.id !== tempId) return message;
-        if (
-          !hasText &&
-          streamField === "content" &&
-          !options?.allowEmptyContent
-        ) {
-          const err = assistantErrorFields(
-            locale,
-            0,
-            model,
-            apiKeys,
-            undefined,
-            "network",
-          );
-          return {
-            ...message,
-            content: err.content,
-            errorTitle: err.errorTitle,
-            errorType: err.errorType,
-            isThinkingRequested,
-            isError: true,
-          };
-        }
-        return {
-          ...message,
-          [streamField]: hasText
-            ? sanitized
-            : streamField === "thinkingText"
-              ? (message.thinkingText ?? "")
-              : message.content,
-          ...(sanitizedReasoning
-            ? {
-                thinkingText: message.thinkingText?.trim()
-                  ? message.thinkingText
-                  : sanitizedReasoning,
-              }
-            : {}),
-          isThinkingRequested:
-            isThinkingRequested || Boolean(sanitizedReasoning),
-        };
-      };
-
-      setMessages((prev) =>
-        isCurrentRequest() ? prev.map(finalizeMessage) : prev,
-      );
-      return sanitized;
-    } catch (e) {
-      if ((e as Error).name === "AbortError") {
-        const partial = accumulated;
-        const sanitizedPartial = partial.trim()
-          ? sanitizeAssistantStreamField(streamField, partial, true, {
-              thinkingMode: isThinkingRequested,
-            })
-          : "";
-        if (options?.tempId) {
-          setMessages((prev) => {
-            let next: Message[];
-            if (!sanitizedPartial.trim()) {
-              next = prev.filter(
-                (m) =>
-                  m.id !== tempId ||
-                  m.content.trim().length > 0 ||
-                  Boolean(m.thinkingText?.trim()) ||
-                  Boolean(m.webSearchTrace),
-              );
-            } else {
-              next = prev.map((m) =>
-                m.id === tempId
-                  ? {
-                      ...m,
-                      [streamField]: sanitizedPartial,
-                      isThinkingRequested,
-                    }
-                  : m,
-              );
-            }
-            if (conversationPersistId && finalize) {
-              queueConversationPersist(conversationPersistId, next, locale);
-            }
-            return next;
-          });
-        }
-        return partial;
-      }
-      if (!isCurrentRequest()) return "";
-      console.error("Stream error", e);
-      const streamErr = assistantErrorFields(
-        locale,
-        0,
-        model,
-        apiKeys,
-        undefined,
-        "network",
-      );
-      if (options?.tempId) {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === tempId
-              ? {
-                  ...m,
-                  content: streamErr.content,
-                  errorTitle: streamErr.errorTitle,
-                  errorType: streamErr.errorType,
-                  isThinkingRequested,
-                  isError: true,
-                }
-              : m,
-          ),
-        );
-      } else {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `error-stream-${Date.now()}`,
-            role: Role.Assistant,
-            content: streamErr.content,
-            errorTitle: streamErr.errorTitle,
-            errorType: streamErr.errorType,
-            isError: true,
-          },
-        ]);
-      }
-      return "";
-    } finally {
-      if (finalize && isCurrentRequest()) {
-        setIsLoading(false);
-        refreshExecutions();
-
-        const wasAborted =
-          !isCurrentRequest() || abortControllerRef.current?.signal.aborted;
-        const startedAt = requestStartedAtRef.current;
-        const elapsed = startedAt ? Date.now() - startedAt : 0;
-        const wasLong = thinkingRequestedRef.current || elapsed >= LONG_TASK_MS;
-
-        if (!wasAborted && wasLong) {
-          if (desktopNotifications) {
-            showDesktopNotification({
-              title: translate(
-                locale,
-                thinkingRequestedRef.current
-                  ? "notify.thinking.title"
-                  : "notify.complete.title",
-              ),
-              body: translate(
-                locale,
-                thinkingRequestedRef.current
-                  ? "notify.thinking.body"
-                  : "notify.complete.body",
-              ),
-              tag: `aibot-${conversationId || "chat"}`,
-            });
-          }
-          if (completionSound) {
-            playCompletionChime();
-          }
-        }
-
-        requestStartedAtRef.current = null;
-        thinkingRequestedRef.current = false;
+      if (done) {
+        consumeBufferedLines(true);
+        break;
       }
     }
+
+    const finalContent = accumulatedContent.trim()
+      ? sanitizeAssistantStreamField("content", accumulatedContent, true, {
+          thinkingMode: Boolean(accumulatedThinking),
+        })
+      : "";
+    const finalThinking = accumulatedThinking.trim()
+      ? sanitizeAssistantStreamField(
+          "thinkingText",
+          accumulatedThinking,
+          true,
+          { thinkingMode: true },
+        )
+      : "";
+
+    return {
+      content: finalContent,
+      thinking: finalThinking,
+      toolCalls: finalizeToolCalls(toolCallMap),
+    };
   };
 
   const handleSend = async (
     manualQuery?: string,
     manualAttachments?: ChatAttachment[],
     systemInstruction?: string,
-    isThinking?: boolean,
+    _isThinking?: boolean,
     interruptCurrent = false,
     sendOptions?: {
       forceWebSearch?: boolean;
       isRetry?: boolean;
     },
   ) => {
+    void _isThinking;
     const inputQuery = manualQuery || query;
     const currentAttachments = (manualAttachments || attachments).map((a) =>
       normalizeLegacyAttachment(a),
@@ -682,13 +467,11 @@ export function useChatSession({
       }
     };
 
-    let thinkingRequested = !!isThinking;
-    thinkingRequestedRef.current = thinkingRequested;
+    thinkingRequestedRef.current = false;
     requestStartedAtRef.current = Date.now();
     streamPersistTickRef.current = 0;
     setShowWelcome(false);
     const currentQuery = inputQuery.trim();
-    let userMessageId: string | null = null;
     let guidanceUpdate: UserGuidanceCommandResult = null;
     if (!sendOptions?.isRetry) {
       try {
@@ -726,7 +509,6 @@ export function useChatSession({
         content: currentQuery || "(attachment)",
         attachments: [...currentAttachments],
       };
-      userMessageId = userMessage.id ?? null;
       setMessages((prev) => {
         const next = [...prev, userMessage];
         if (conversationPersistId) {
@@ -738,6 +520,7 @@ export function useChatSession({
     setQuery("");
     setAttachments([]);
     setIsLoading(true);
+    setTurnPhase("thinking");
 
     const conversationSummary = conversationPersistId
       ? readConversation(conversationPersistId)
@@ -855,15 +638,6 @@ export function useChatSession({
         conversationPersistId ?? "",
       ],
     });
-    const searchConversationHistory = messages;
-    // Use ONLY the current conversation's user turns for search follow-up
-    // resolution so unrelated cross-chat memories can never hijack a follow-up
-    // like "these are old news" or "do web search".
-    const searchRecentUserMessages = messages
-      .filter((message) => message.role === Role.User)
-      .map((message) => message.content)
-      .filter(Boolean)
-      .slice(-10);
 
     const documentWorkActive =
       isDocumentWorkRequest(currentQuery, currentAttachments) ||
@@ -872,7 +646,7 @@ export function useChatSession({
           message.role === Role.User && (message.attachments?.length ?? 0) > 0,
       );
 
-    // Append task-specific context if provided
+    // Append task-specific context if provided (e.g. explicit retry hint)
     if (systemInstruction) {
       if (typeof apiContent === "string") {
         apiContent = `${systemInstruction}\n\n${apiContent}`;
@@ -881,296 +655,10 @@ export function useChatSession({
       }
     }
 
-    // Background memory always travels in the system slot (never glued onto the user turn).
     const backgroundContextText = memoryHarness.systemBlock ?? "";
-
-    const newAssistantMessageId = () =>
-      `ai-${sessionId ?? "chat"}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
     const isOllama = model.startsWith("ollama/");
-    const routingDecision = routeTurnCapabilities({
-      query: currentQuery,
-      recentUserMessages: searchRecentUserMessages,
-      conversationHistory: searchConversationHistory,
-      hasAttachments: currentAttachments.length > 0,
-      isRetry: sendOptions?.isRetry,
-      forceWebSearch: sendOptions?.forceWebSearch,
-    });
-
-    thinkingRequested = Boolean(isThinking || routingDecision.shouldThink);
-    thinkingRequestedRef.current = thinkingRequested;
-
-    let webSearchTrace: WebSearchTrace | undefined;
-    const recentUserMessages = searchRecentUserMessages;
-
-    let activeWebSearch = Boolean(
-      sendOptions?.forceWebSearch || routingDecision.shouldSearch,
-    );
+    const assistantId = `ai-${sessionId ?? "chat"}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     let pendingAssistantId: string | null = null;
-
-    const ensurePendingAssistantMessage = (
-      patch: Partial<Message> = {},
-    ): string => {
-      if (pendingAssistantId) {
-        setMessages((prev) =>
-          prev.map((message) =>
-            message.id === pendingAssistantId
-              ? { ...message, ...patch }
-              : message,
-          ),
-        );
-        return pendingAssistantId;
-      }
-      const createdId = newAssistantMessageId();
-      pendingAssistantId = createdId;
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: createdId,
-          role: Role.Assistant,
-          content: "",
-          ...patch,
-        },
-      ]);
-      return createdId;
-    };
-
-    setTurnPhase(
-      activeWebSearch && (!thinkingRequested || isOllama)
-        ? "searching"
-        : thinkingRequested
-          ? "thinking"
-          : "generating",
-    );
-
-    const appendSearchContext = (contextBlock: string) => {
-      if (!contextBlock.trim()) return;
-      if (typeof apiContent === "string") {
-        apiContent = `${apiContent}\n\n${contextBlock}`;
-      } else {
-        apiContent = [...apiContent, { type: "text", text: contextBlock }];
-      }
-
-      if (!userMessageId) return;
-      setMessages((prev) => {
-        const next = prev.map((message) =>
-          message.id === userMessageId
-            ? { ...message, webSearchContext: contextBlock }
-            : message,
-        );
-        if (conversationPersistId) {
-          queueConversationPersist(conversationPersistId, next, locale);
-        }
-        return next;
-      });
-    };
-
-    const runThinkingResearch = async (
-      userQuery: string,
-      assistantId: string,
-      plan: string,
-    ): Promise<string | null> => {
-      // If the thinking plan discovers that live evidence is needed even when
-      // the initial router skipped search, gather it silently without pausing.
-      if (
-        !activeWebSearch &&
-        shouldRunSilentPlanResearch(plan, userQuery, Boolean(webSearchTrace))
-      ) {
-        activeWebSearch = true;
-      }
-      if (
-        !activeWebSearch ||
-        webSearchTrace ||
-        requestController.signal.aborted
-      ) {
-        return null;
-      }
-
-      const planned = evaluateWebSearchIntent(userQuery, {
-        recentUserMessages,
-        conversationHistory: searchConversationHistory,
-        force: true,
-      });
-      const queries =
-        planned.queries.length > 0
-          ? planned.queries
-          : planWebSearchQueries(userQuery, searchConversationHistory);
-      if (queries.length === 0) {
-        return "I couldn’t form a useful search query, so I’ll avoid irrelevant sources.";
-      }
-
-      setTurnPhase("searching");
-      const displayQuery = queries[0] ?? userQuery;
-      webSearchTrace = buildRunningWebSearchTrace(displayQuery);
-      setMessages((prev) =>
-        prev.map((message) =>
-          message.id === assistantId ? { ...message, webSearchTrace } : message,
-        ),
-      );
-
-      try {
-        const result = await runWebSearchForTurn(userQuery, {
-          signal: requestController.signal,
-          locale,
-          recentUserMessages,
-          conversationHistory: searchConversationHistory,
-          queriesOverride: queries,
-          force: true,
-        });
-        if (requestController.signal.aborted) return null;
-        if (result.skipped) {
-          webSearchTrace = undefined;
-          setMessages((prev) =>
-            prev.map((message) =>
-              message.id === assistantId
-                ? { ...message, webSearchTrace: undefined }
-                : message,
-            ),
-          );
-          setTurnPhase("thinking");
-          return "I couldn’t form a focused search from the request, so I’ll answer without web evidence.";
-        }
-        webSearchTrace = result.trace;
-        setMessages((prev) =>
-          prev.map((message) =>
-            message.id === assistantId
-              ? { ...message, webSearchTrace }
-              : message,
-          ),
-        );
-        appendSearchContext(
-          result.context ||
-            "[WEB SEARCH EVIDENCE — No relevant sources were found. Do not invent facts or imply that search supports the answer.]",
-        );
-        const sourceCount = result.batches.reduce(
-          (count, batch) => count + batch.results.length,
-          0,
-        );
-        setTurnPhase("thinking");
-        if (result.trace.status === "error") {
-          return "The web search failed, so I’ll be clear that current evidence is unavailable.";
-        }
-        if (result.trace.status === "partial") {
-          return "Some search providers were unavailable; I’ll qualify any answer based on the limited evidence.";
-        }
-        return sourceCount > 0
-          ? `I found ${sourceCount} relevant source${sourceCount === 1 ? "" : "s"} and will use the relevant evidence in the answer.`
-          : "The search found no relevant sources, so I’ll avoid unsupported claims.";
-      } catch (error) {
-        if (requestController.signal.aborted) return null;
-        const errorMessage =
-          error instanceof Error ? error.message : "Web search failed";
-        webSearchTrace = {
-          status: "error",
-          queriedAt: new Date().toISOString(),
-          errorMessage,
-          steps: [
-            {
-              kind: "summary",
-              label: "Web search failed",
-              meta: errorMessage,
-            },
-          ],
-        };
-        setMessages((prev) =>
-          prev.map((message) =>
-            message.id === assistantId
-              ? { ...message, webSearchTrace }
-              : message,
-          ),
-        );
-        appendSearchContext(
-          `[WEB SEARCH FAILED — ${errorMessage}. Do not fabricate current facts or imply that sources were found. Be transparent about the search failure.]`,
-        );
-        setTurnPhase("thinking");
-        return "The web search failed, so I’ll be clear about the missing evidence.";
-      }
-    };
-
-    if (
-      activeWebSearch &&
-      Boolean(currentQuery) &&
-      (!thinkingRequested || isOllama)
-    ) {
-      try {
-        const forceWebSearch = Boolean(sendOptions?.forceWebSearch);
-        const plannedQueries =
-          routingDecision.searchQueries.length > 0
-            ? routingDecision.searchQueries
-            : evaluateWebSearchIntent(currentQuery, {
-                recentUserMessages,
-                conversationHistory: searchConversationHistory,
-                force: forceWebSearch,
-              }).queries;
-
-        if (plannedQueries.length > 0 || forceWebSearch) {
-          const displayQuery = plannedQueries[0] ?? currentQuery;
-          webSearchTrace = buildRunningWebSearchTrace(displayQuery);
-          ensurePendingAssistantMessage({ webSearchTrace });
-
-          const searchResult = await runWebSearchForTurn(currentQuery, {
-            signal: requestController.signal,
-            locale,
-            recentUserMessages,
-            conversationHistory: searchConversationHistory,
-            queriesOverride:
-              plannedQueries.length > 0 ? plannedQueries : undefined,
-            force: forceWebSearch,
-          });
-
-          if (!searchResult.skipped) {
-            webSearchTrace = searchResult.trace;
-            const contextBlock = searchResult.context;
-            appendSearchContext(contextBlock);
-          } else {
-            webSearchTrace = undefined;
-          }
-
-          if (pendingAssistantId) {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === pendingAssistantId ? { ...m, webSearchTrace } : m,
-              ),
-            );
-          }
-        }
-      } catch (error) {
-        if (requestController.signal.aborted) {
-          if (pendingAssistantId) {
-            setMessages((prev) =>
-              prev.filter((message) => message.id !== pendingAssistantId),
-            );
-          }
-          finishRequest();
-          return;
-        }
-        const message =
-          error instanceof Error ? error.message : "Web search failed";
-        webSearchTrace = {
-          status: "error",
-          queriedAt: new Date().toISOString(),
-          errorMessage: message,
-          steps: [
-            {
-              kind: "summary",
-              label: "Web search failed",
-              meta: message,
-            },
-          ],
-        };
-        if (pendingAssistantId) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === pendingAssistantId ? { ...m, webSearchTrace } : m,
-            ),
-          );
-        }
-        appendSearchContext(
-          `[WEB SEARCH FAILED — ${message}. Do not fabricate current facts or imply that sources were found. Be transparent about the search failure.]`,
-        );
-      }
-      setTurnPhase(thinkingRequested ? "thinking" : "generating");
-    }
 
     if (
       !executionCreated &&
@@ -1200,6 +688,7 @@ export function useChatSession({
         model,
         apiKeys,
         errorText,
+        isOllama ? "ollama" : undefined,
       );
       setMessages((prev) => {
         const filtered = pendingAssistantId
@@ -1220,42 +709,273 @@ export function useChatSession({
       finishRequest();
     };
 
-    const runTwoStageThinking = async (
-      tempId: string,
-      isOllama: boolean,
-      userQuery: string,
-      requestStage: (
-        stage: ThinkingStage,
-        priorReasoning?: string,
-      ) => Promise<Response>,
-    ) => {
-      const applyThinkingPreview = (text: string) => {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === tempId
-              ? {
-                  ...m,
-                  thinkingText: text,
-                  content: "",
-                  isThinkingRequested: true,
-                }
-              : m,
-          ),
-        );
+    try {
+      const historyForModel = mapMessagesForModelHistory(messages, {
+        query: currentQuery,
+        maxTextChars: isOllama ? 8_000 : 20_000,
+      });
+
+      const systemContext = [
+        backgroundContextText,
+        sendOptions?.forceWebSearch
+          ? "Please verify this request with the `web_search` tool before answering."
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      type LoopMessage = {
+        role: "user" | "assistant" | "tool";
+        content: unknown;
+        tool_call_id?: string;
+        name?: string;
+        tool_calls?: AgentToolCall[];
       };
 
-      const commitThinkingReconciled = (reconciled: {
-        thinkingText: string;
-        content: string;
-      }) => {
-        if (!isCurrentRequest()) return;
-        const safeThinkingText = resolveThinkingPanelNotes(
-          reconciled.thinkingText,
-          userQuery,
+      const loopMessages: LoopMessage[] = [
+        ...historyForModel.map((m) => ({
+          role: m.role as "user" | "assistant",
+          content: m.content,
+        })),
+        { role: "user", content: apiContent },
+      ];
+
+      // Create the single assistant slot so reasoning, tool traces, and answer
+      // stream into one unified message with zero blocking bars.
+      pendingAssistantId = assistantId;
+      setMessages((prev) => {
+        const next: Message[] = [
+          ...prev,
+          {
+            id: assistantId,
+            role: Role.Assistant,
+            content: "",
+          },
+        ];
+        if (conversationPersistId) {
+          queueConversationPersist(conversationPersistId, next, locale);
+        }
+        return next;
+      });
+
+      let supportsTools = true;
+      let supportsOllamaThinking = true;
+      let accumulatedThinking = "";
+      let lastContent = "";
+      let collectedBatches: WebSearchApiResult[] = [];
+      let latestTrace: WebSearchTrace | undefined;
+
+      const requestModelRound = async (): Promise<globalThis.Response> => {
+        if (isOllama) {
+          const ollamaModelName = model.replace("ollama/", "");
+          const buildPayload = () => ({
+            model: ollamaModelName,
+            messages: [
+              {
+                role: "system",
+                content: [
+                  buildAgentSystemPrompt({
+                    modelId: model,
+                    locale,
+                    documentWork: documentWorkActive,
+                    includeTools: supportsTools,
+                  }),
+                  systemContext,
+                ]
+                  .filter(Boolean)
+                  .join("\n\n"),
+              },
+              ...loopMessages.map((m) => {
+                if (m.role === "tool") {
+                  return {
+                    role: "tool",
+                    content:
+                      typeof m.content === "string"
+                        ? m.content
+                        : JSON.stringify(m.content),
+                    ...(m.name ? { tool_name: m.name } : {}),
+                  };
+                }
+                if (m.role === "assistant" && m.tool_calls?.length) {
+                  return {
+                    role: "assistant",
+                    content:
+                      typeof m.content === "string"
+                        ? m.content
+                        : JSON.stringify(m.content),
+                    tool_calls: m.tool_calls.map((call) => ({
+                      function: {
+                        name: call.function.name,
+                        arguments: parseToolArguments<Record<string, unknown>>(
+                          call.function.arguments,
+                        ),
+                      },
+                    })),
+                  };
+                }
+                const ollama = toOllamaMessage(m.content);
+                return {
+                  role: m.role,
+                  content: ollama.content,
+                  ...(ollama.images ? { images: ollama.images } : {}),
+                };
+              }),
+            ],
+            ...(supportsTools ? { tools: AGENT_TOOLS } : {}),
+            stream: true,
+            ...getOllamaGenerationControls(
+              supportsOllamaThinking ? "native" : null,
+            ),
+          });
+
+          let res = await postOllamaChat(
+            ollamaUrl,
+            buildPayload(),
+            requestController.signal,
+          );
+          if (!res.ok && res.status === 400) {
+            const errText = await res.clone().text();
+            if (
+              supportsOllamaThinking &&
+              /does not support thinking|thinking is not supported|unknown field.*think/i.test(
+                errText,
+              )
+            ) {
+              supportsOllamaThinking = false;
+              res = await postOllamaChat(
+                ollamaUrl,
+                buildPayload(),
+                requestController.signal,
+              );
+            }
+          }
+          if (!res.ok && res.status === 400 && supportsTools) {
+            const errText = await res.clone().text();
+            if (/does not support tools|unknown field.*tools/i.test(errText)) {
+              supportsTools = false;
+              res = await postOllamaChat(
+                ollamaUrl,
+                buildPayload(),
+                requestController.signal,
+              );
+            }
+          }
+          return res;
+        }
+
+        const sendCloud = () =>
+          fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              messages: loopMessages,
+              model,
+              conversationId: conversationPersistId ?? conversationId,
+              ...(supportsTools ? { tools: AGENT_TOOLS } : {}),
+              userContext: systemContext || undefined,
+              documentWork: documentWorkActive,
+              customKeys: sanitizeCustomKeysForRequest(apiKeys),
+              locale,
+            }),
+            signal: requestController.signal,
+          });
+
+        let res = await sendCloud();
+        if (!res.ok && res.status === 400 && supportsTools) {
+          const errText = await res.clone().text();
+          if (
+            /does not support.*tool|tool.*not supported|unknown.*tools/i.test(
+              errText,
+            )
+          ) {
+            supportsTools = false;
+            res = await sendCloud();
+          }
+        }
+        return res;
+      };
+
+      // Agent loop: model decides natively whether to answer directly or call
+      // tools (`web_search`, `fetch_page`, `search_memory`) in parallel.
+      for (let round = 0; round < MAX_AGENT_ROUNDS; round += 1) {
+        if (requestController.signal.aborted || !isCurrentRequest()) return;
+
+        const res = await requestModelRound();
+        if (!res.ok) {
+          const errorText = await res.text();
+          pushAssistantHttpError(res.status, errorText);
+          return;
+        }
+
+        const roundResult = await streamAgentRound(
+          res,
+          isOllama,
+          assistantId,
+          requestId,
+          accumulatedThinking,
         );
-        const reconcileMessage = (message: Message): Message => {
-          if (message.id !== tempId) return message;
-          if (!reconciled.content.trim()) {
+        if (requestController.signal.aborted || !isCurrentRequest()) return;
+
+        accumulatedThinking = roundResult.thinking;
+        if (roundResult.content.trim()) {
+          lastContent = roundResult.content;
+        }
+
+        if (!supportsTools || roundResult.toolCalls.length === 0) {
+          break;
+        }
+
+        // Indicate active phase while executing parallel tool calls.
+        const hasWebTool = roundResult.toolCalls.some(
+          (call) =>
+            call.function.name === "web_search" ||
+            call.function.name === "fetch_page",
+        );
+        setTurnPhase(hasWebTool ? "searching" : "thinking");
+
+        const execution = await executeAgentToolCalls(roundResult.toolCalls, {
+          signal: requestController.signal,
+          locale,
+          modelId: model,
+          conversationIds: [conversationId ?? "", conversationPersistId ?? ""],
+          existingBatches: collectedBatches,
+          onTraceUpdate: (trace) => {
+            latestTrace = trace;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, webSearchTrace: trace } : m,
+              ),
+            );
+          },
+        });
+        if (requestController.signal.aborted || !isCurrentRequest()) return;
+
+        collectedBatches = execution.batches;
+        if (execution.trace) latestTrace = execution.trace;
+
+        loopMessages.push(
+          {
+            role: "assistant",
+            content: roundResult.content,
+            tool_calls: roundResult.toolCalls,
+          },
+          ...(execution.messages as AgentToolMessage[]),
+        );
+
+        // Ready for the model to synthesize tool outputs (and optionally reason more).
+        setTurnPhase("thinking");
+      }
+
+      if (!isCurrentRequest()) return;
+
+      const hasFinalContent = lastContent.trim().length > 0;
+      const hasThinking = accumulatedThinking.trim().length > 0;
+      thinkingRequestedRef.current = hasThinking;
+
+      setMessages((prev) => {
+        const next = prev.map((m) => {
+          if (m.id !== assistantId) return m;
+          if (!hasFinalContent) {
             const err = assistantErrorFields(
               locale,
               0,
@@ -1265,549 +985,55 @@ export function useChatSession({
               "network",
             );
             return {
-              ...message,
-              thinkingText: safeThinkingText,
+              ...m,
               content: err.content,
               errorTitle: err.errorTitle,
               errorType: err.errorType,
-              isThinkingRequested: true,
               isError: true,
+              ...(latestTrace ? { webSearchTrace: latestTrace } : {}),
             };
           }
           return {
-            ...message,
-            thinkingText: safeThinkingText,
-            content: reconciled.content,
-            isThinkingRequested: true,
-            isError: false,
-          };
-        };
-        setMessages((prev) => prev.map(reconcileMessage));
-        finishRequest();
-        refreshExecutions();
-
-        const wasAborted =
-          !isCurrentRequest() || requestController.signal.aborted;
-        const startedAt = requestStartedAtRef.current;
-        const elapsed = startedAt ? Date.now() - startedAt : 0;
-        const wasLong = thinkingRequestedRef.current || elapsed >= LONG_TASK_MS;
-
-        if (!wasAborted && wasLong) {
-          if (desktopNotifications) {
-            showDesktopNotification({
-              title: translate(locale, "notify.thinking.title"),
-              body: translate(locale, "notify.thinking.body"),
-              tag: `aibot-${conversationId || "chat"}`,
-            });
-          }
-          if (completionSound) {
-            playCompletionChime();
-          }
-        }
-
-        requestStartedAtRef.current = null;
-        thinkingRequestedRef.current = false;
-      };
-
-      const streamThinkingAttempt = async (
-        priorForRepair?: string,
-      ): Promise<string | null> => {
-        const res = await requestStage("thinking", priorForRepair);
-        if (!res.ok) {
-          if (!isCurrentRequest()) return null;
-          if (!priorForRepair) {
-            const errorText = await res.text();
-            pushAssistantHttpError(res.status, errorText);
-            setMessages((prev) => prev.filter((m) => m.id !== tempId));
-          }
-          return null;
-        }
-        const raw = await processStream(res, true, isOllama, {
-          finalize: false,
-          tempId,
-          streamField: "thinkingText",
-          requestId,
-          userQuery,
-        });
-        return cleanThinkingText(raw);
-      };
-
-      const attempts: string[] = [];
-      const first = await streamThinkingAttempt();
-      if (first === null) return;
-      attempts.push(first);
-      applyThinkingPreview(resolveThinkingPanelNotes(first, userQuery));
-
-      let current = first;
-      let repairs = 0;
-      while (
-        shouldRetryThinkingNotes(current) &&
-        repairs < MAX_THINKING_NOTE_RETRIES
-      ) {
-        const repaired = await streamThinkingAttempt(current);
-        if (repaired === null) break;
-        attempts.push(repaired);
-        current = repaired;
-        repairs += 1;
-      }
-
-      const stage1 = finalizeStage1Attempts(attempts, { userQuery });
-      applyThinkingPreview(
-        resolveThinkingPanelNotes(stage1.notes || current, userQuery),
-      );
-
-      let finalThinkingNotes = resolveThinkingPanelNotes(
-        stage1.notes || current,
-        userQuery,
-      );
-      const researchProgress = await runThinkingResearch(
-        userQuery,
-        tempId,
-        current || stage1.notes,
-      );
-      if (requestController.signal.aborted || !isCurrentRequest()) {
-        finishRequest();
-        return;
-      }
-      if (researchProgress) {
-        finalThinkingNotes = `${finalThinkingNotes} ${researchProgress}`.trim();
-        applyThinkingPreview(
-          resolveThinkingPanelNotes(finalThinkingNotes, userQuery),
-        );
-      }
-
-      const stage2Prior = buildStage2PriorReasoning(
-        finalThinkingNotes,
-        stage1.answerDraft,
-        isOllama ? 8_000 : 10_000,
-      );
-      const res2 = await requestStage("final", stage2Prior);
-      setTurnPhase("generating");
-      if (!res2.ok) {
-        if (!isCurrentRequest()) return;
-        const fallback = reconcileTwoStageThinking(finalThinkingNotes, "", {
-          answerDraft: stage1.answerDraft,
-        });
-        if (fallback.content.trim()) {
-          commitThinkingReconciled(fallback);
-          return;
-        }
-        const errorText = await res2.text();
-        pushAssistantHttpError(res2.status, errorText);
-        finishRequest();
-        return;
-      }
-
-      let stage2Raw = await processStream(res2, true, isOllama, {
-        finalize: false,
-        tempId,
-        streamField: "content",
-        allowEmptyContent: true,
-        requestId,
-      });
-
-      // A model can obey the first stage but leak the protocol in stage 2.
-      // Give it one clean rewrite opportunity before reconciliation; keeping
-      // this bounded prevents retry loops and runaway provider cost.
-      let answerRepairs = 0;
-      while (
-        shouldRetryThinkingAnswer(stage2Raw) &&
-        answerRepairs < MAX_THINKING_ANSWER_RETRIES
-      ) {
-        const repairPrior = buildStage2PriorReasoning(
-          finalThinkingNotes,
-          stage2Raw,
-          isOllama ? 4_000 : 10_000,
-        );
-        const repairResponse = await requestStage("final", repairPrior);
-        if (!repairResponse.ok) break;
-        stage2Raw = await processStream(repairResponse, true, isOllama, {
-          finalize: false,
-          tempId,
-          streamField: "content",
-          allowEmptyContent: true,
-          requestId,
-        });
-        answerRepairs += 1;
-      }
-
-      commitThinkingReconciled(
-        reconcileTwoStageThinking(finalThinkingNotes, stage2Raw, {
-          answerDraft: stage1.answerDraft,
-        }),
-      );
-    };
-
-    try {
-      const historyForModel = mapMessagesForModelHistory(messages, {
-        query: currentQuery,
-        maxTextChars: isOllama ? 8_000 : 20_000,
-      });
-
-      if (isOllama) {
-        const ollamaModelName = model.replace("ollama/", "");
-        const historyForOllama = historyForModel.map((m) => {
-          const converted = toOllamaMessage(m.content);
-          return {
-            role: m.role,
-            content: converted.content,
-            ...(converted.images ? { images: converted.images } : {}),
+            ...m,
+            content: lastContent,
+            ...(hasThinking ? { thinkingText: accumulatedThinking } : {}),
+            isThinkingRequested: hasThinking,
+            ...(latestTrace ? { webSearchTrace: latestTrace } : {}),
           };
         });
+        if (conversationPersistId) {
+          queueConversationPersist(conversationPersistId, next, locale);
+        }
+        return next;
+      });
 
-        const buildOllamaPayload = (
-          stage: ThinkingStage,
-          priorReasoning?: string,
-        ) => {
-          const ollamaUser = toOllamaMessage(apiContent);
-          const systemPrompt = [
-            buildChatSystemPrompt({
-              modelId: model,
+      finishRequest();
+      refreshExecutions();
+
+      const wasAborted = requestController.signal.aborted;
+      const startedAt = requestStartedAtRef.current;
+      const elapsed = startedAt ? Date.now() - startedAt : 0;
+      const wasLong = hasThinking || elapsed >= LONG_TASK_MS;
+
+      if (!wasAborted && wasLong && hasFinalContent) {
+        if (desktopNotifications) {
+          showDesktopNotification({
+            title: translate(
               locale,
-              thinkingStage: stage,
-              documentWork: documentWorkActive,
-              userQuery: currentQuery,
-              hasSearchContext: Boolean(webSearchTrace),
-            }),
-            backgroundContextText,
-          ]
-            .filter(Boolean)
-            .join("\n\n");
-          const chatMessages = buildChatMessagesForThinkingStage({
-            history: historyForOllama.map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
-            userContent: ollamaUser.content,
-            stage,
-            priorReasoning,
+              hasThinking ? "notify.thinking.title" : "notify.complete.title",
+            ),
+            body: translate(
+              locale,
+              hasThinking ? "notify.thinking.body" : "notify.complete.body",
+            ),
+            tag: `aibot-${conversationId || "chat"}`,
           });
-          const generationControls = getOllamaGenerationControls(stage);
-          return {
-            model: ollamaModelName,
-            messages: [
-              { role: "system", content: systemPrompt },
-              ...chatMessages.map((m, index) => {
-                if (
-                  index === chatMessages.length - 1 &&
-                  m.role === "user" &&
-                  ollamaUser.images?.length
-                ) {
-                  return { ...m, images: ollamaUser.images };
-                }
-                return m;
-              }),
-            ],
-            stream: true,
-            ...generationControls,
-          };
-        };
-
-        if (thinkingRequested) {
-          const tempId = pendingAssistantId ?? newAssistantMessageId();
-          setMessages((prev) => {
-            if (
-              pendingAssistantId &&
-              prev.some((m) => m.id === pendingAssistantId)
-            ) {
-              return prev.map((m) =>
-                m.id === tempId
-                  ? {
-                      ...m,
-                      isThinkingRequested: true,
-                      webSearchTrace,
-                    }
-                  : m,
-              );
-            }
-            const next: Message[] = [
-              ...prev,
-              {
-                id: tempId,
-                role: Role.Assistant,
-                content: "",
-                isThinkingRequested: true,
-                webSearchTrace,
-              },
-            ];
-            if (conversationPersistId) {
-              queueConversationPersist(conversationPersistId, next, locale);
-            }
-            return next;
-          });
-
-          // Prefer native single-pass thinking (e.g. Qwen3.5, Qwen3, DeepSeek-R1)
-          // so the model uses its real built-in reasoning stream without fake
-          // two-stage meta prompts. Fall back cleanly if the model does not support it.
-          const ollamaUser = toOllamaMessage(apiContent);
-          const nativePayload = {
-            model: ollamaModelName,
-            messages: [
-              {
-                role: "system",
-                content: [
-                  buildChatSystemPrompt({
-                    modelId: model,
-                    locale,
-                    documentWork: documentWorkActive,
-                    userQuery: currentQuery,
-                    hasSearchContext: Boolean(webSearchTrace),
-                  }),
-                  backgroundContextText,
-                ]
-                  .filter(Boolean)
-                  .join("\n\n"),
-              },
-              ...historyForOllama,
-              {
-                role: "user",
-                content: ollamaUser.content,
-                ...(ollamaUser.images ? { images: ollamaUser.images } : {}),
-              },
-            ],
-            stream: true,
-            ...getOllamaGenerationControls("native"),
-          };
-
-          const nativeRes = await postOllamaChat(
-            ollamaUrl,
-            nativePayload,
-            requestController.signal,
-          );
-          if (nativeRes.ok) {
-            await processStream(nativeRes, true, true, {
-              requestId,
-              tempId,
-              webSearchTrace,
-            });
-            return;
-          }
-
-          const nativeErrText = await nativeRes.text();
-          const unsupportedNativeThinking =
-            nativeRes.status === 400 &&
-            /does not support thinking|thinking is not supported|unknown field.*think/i.test(
-              nativeErrText,
-            );
-          if (!unsupportedNativeThinking) {
-            if (!isCurrentRequest()) return;
-            const err = assistantErrorFields(
-              locale,
-              nativeRes.status,
-              model,
-              apiKeys,
-              nativeErrText,
-              "ollama",
-            );
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === tempId
-                  ? {
-                      ...m,
-                      content: err.content,
-                      errorTitle: err.errorTitle,
-                      errorType: err.errorType,
-                      isError: true,
-                    }
-                  : m,
-              ),
-            );
-            finishRequest();
-            return;
-          }
-
-          await runTwoStageThinking(
-            tempId,
-            true,
-            currentQuery,
-            (stage, prior) =>
-              postOllamaChat(
-                ollamaUrl,
-                buildOllamaPayload(stage, prior),
-                requestController.signal,
-              ),
-          );
-          return;
         }
-
-        // Non-thinking Ollama (single phase)
-        const ollamaUser = toOllamaMessage(apiContent);
-        const generationControls = getOllamaGenerationControls(null);
-        const chatPayload = {
-          model: ollamaModelName,
-          messages: [
-            {
-              role: "system",
-              content: [
-                buildChatSystemPrompt({
-                  modelId: model,
-                  locale,
-                  documentWork: documentWorkActive,
-                  userQuery: currentQuery,
-                  hasSearchContext: Boolean(webSearchTrace),
-                }),
-                backgroundContextText,
-              ]
-                .filter(Boolean)
-                .join("\n\n"),
-            },
-            ...historyForOllama,
-            {
-              role: "user",
-              content: ollamaUser.content,
-              ...(ollamaUser.images ? { images: ollamaUser.images } : {}),
-            },
-          ],
-          stream: true,
-          ...generationControls,
-        };
-
-        const res = await postOllamaChat(
-          ollamaUrl,
-          chatPayload,
-          requestController.signal,
-        );
-
-        if (!res.ok) {
-          if (!isCurrentRequest()) return;
-          const errorText = await res.text();
-          const err = assistantErrorFields(
-            locale,
-            res.status,
-            model,
-            apiKeys,
-            errorText,
-            "ollama",
-          );
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `error-${Date.now()}`,
-              role: Role.Assistant,
-              content: err.content,
-              errorTitle: err.errorTitle,
-              errorType: err.errorType,
-              isError: true,
-            },
-          ]);
-          finishRequest();
-          return;
+        if (completionSound) {
+          playCompletionChime();
         }
-
-        await processStream(res, false, true, {
-          requestId,
-          tempId: pendingAssistantId ?? undefined,
-          webSearchTrace,
-        });
-        return;
       }
-
-      if (thinkingRequested) {
-        const tempId = pendingAssistantId ?? newAssistantMessageId();
-
-        setMessages((prev) => {
-          if (
-            pendingAssistantId &&
-            prev.some((m) => m.id === pendingAssistantId)
-          ) {
-            return prev.map((m) =>
-              m.id === tempId
-                ? {
-                    ...m,
-                    isThinkingRequested: true,
-                    webSearchTrace,
-                    webSearchPrompt: undefined,
-                  }
-                : m,
-            );
-          }
-          const next: Message[] = [
-            ...prev,
-            {
-              id: tempId,
-              role: Role.Assistant,
-              content: "",
-              isThinkingRequested: true,
-              webSearchTrace,
-            },
-          ];
-          if (conversationPersistId) {
-            queueConversationPersist(conversationPersistId, next, locale);
-          }
-          return next;
-        });
-
-        await runTwoStageThinking(tempId, false, currentQuery, (stage, prior) =>
-          fetch("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              messages: [
-                ...historyForModel,
-                { role: "user", content: apiContent },
-              ],
-              model,
-              conversationId: conversationPersistId ?? conversationId,
-              thinkingStage: stage,
-              priorReasoning: prior,
-              userContext: backgroundContextText || undefined,
-              documentWork: documentWorkActive,
-              customKeys: sanitizeCustomKeysForRequest(apiKeys),
-              locale,
-            }),
-            signal: requestController.signal,
-          }),
-        );
-        return;
-      }
-
-      // Non-thinking single phase
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: [...historyForModel, { role: "user", content: apiContent }],
-          model,
-          conversationId: conversationPersistId ?? conversationId,
-          isThinking: false,
-          userContext: backgroundContextText || undefined,
-          documentWork: documentWorkActive,
-          customKeys: sanitizeCustomKeysForRequest(apiKeys),
-          locale,
-        }),
-        signal: requestController.signal,
-      });
-
-      if (!res.ok) {
-        if (!isCurrentRequest()) return;
-        const errorText = await res.text();
-        const err = assistantErrorFields(
-          locale,
-          res.status,
-          model,
-          apiKeys,
-          errorText,
-        );
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `error-${Date.now()}`,
-            role: Role.Assistant,
-            content: err.content,
-            errorTitle: err.errorTitle,
-            errorType: err.errorType,
-            isError: true,
-          },
-        ]);
-        finishRequest();
-        return;
-      }
-
-      await processStream(res, false, false, {
-        requestId,
-        tempId: pendingAssistantId ?? undefined,
-        webSearchTrace,
-      });
+      requestStartedAtRef.current = null;
     } catch (error: unknown) {
       if (!isCurrentRequest()) return;
       const isAbort = error instanceof Error && error.name === "AbortError";
