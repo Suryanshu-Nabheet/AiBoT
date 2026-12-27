@@ -15,8 +15,9 @@ test.describe("Header tooltip placement", () => {
     test.skip(isMobile, "Header hover tooltips are desktop-only.");
     await page.goto("/");
 
-    const toggle = page.getByRole("button", { name: /toggle sidebar/i });
-    const search = page.getByRole("button", { name: /search & commands/i });
+    const header = page.locator("header");
+    const toggle = header.getByRole("button", { name: /toggle sidebar/i });
+    const search = header.getByRole("button", { name: /search & commands/i });
     await toggle.hover();
 
     const tooltip = page.getByText(/^Toggle sidebar \((⌘B|Ctrl\+B)\)$/);

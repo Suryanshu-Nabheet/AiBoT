@@ -14,7 +14,10 @@ test.describe("Command palette search", () => {
     await page.goto("/");
 
     const openPalette = async () => {
-      await page.getByRole("button", { name: /search & commands/i }).click();
+      await page
+        .locator("header")
+        .getByRole("button", { name: /search & commands/i })
+        .click();
       const input = page.getByPlaceholder("Type a command or search...");
       await expect(input).toBeVisible();
       return input;

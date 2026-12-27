@@ -11,6 +11,7 @@ import {
   listConversations,
   readConversation,
   saveConversation,
+  setConversationPinned,
 } from "@/lib/chat/conversation-store";
 
 export interface Execution {
@@ -20,6 +21,7 @@ export interface Execution {
   updatedAt: string;
   type: ExecutionType;
   mode?: "direct" | "side-by-side";
+  pinnedAt?: string;
 }
 
 export enum ExecutionType {
@@ -82,6 +84,7 @@ const getInitialExecutions = (): Execution[] => {
           : current.updatedAt,
       type: stored?.type ?? type,
       mode: stored?.mode,
+      pinnedAt: stored?.pinnedAt ?? conversation.pinnedAt,
     });
   }
 
@@ -165,6 +168,21 @@ export const useExecution = () => {
     [],
   );
 
+  const togglePinExecution = useCallback((id: string): boolean => {
+    let nextPinned = false;
+    setExecutions((prev) => {
+      const current = prev.find((e) => e.id === id);
+      nextPinned = !current?.pinnedAt;
+      const pinnedAt = setConversationPinned(id, nextPinned);
+      const newExecutions = prev.map((e) =>
+        e.id === id ? { ...e, pinnedAt } : e,
+      );
+      saveToStorage(newExecutions);
+      return newExecutions;
+    });
+    return nextPinned;
+  }, []);
+
   const refreshExecutions = useCallback(() => {
     setExecutions(getInitialExecutions());
   }, []);
@@ -175,6 +193,7 @@ export const useExecution = () => {
     addExecution,
     removeExecution,
     updateExecution,
+    togglePinExecution,
     refreshExecutions,
   };
 };

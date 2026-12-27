@@ -40,4 +40,55 @@ test.describe("Sidebar layout", () => {
       expect(newChatIconBox.x).toBe(voiceIconBox.x);
     }
   });
+
+  test("pins and unpins a chat into the Pinned section across reloads", async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name === "mobile-chrome",
+      "desktop sidebar only",
+    );
+
+    await page.addInitScript(() => {
+      if (localStorage.getItem("conversations")) return;
+      const now = new Date().toISOString();
+      localStorage.setItem(
+        "conversations",
+        JSON.stringify({
+          "chat-one": {
+            id: "chat-one",
+            title: "Important roadmap",
+            createdAt: now,
+            updatedAt: now,
+            messages: [{ id: "m1", role: "user", content: "Plan Q1" }],
+          },
+        }),
+      );
+    });
+
+    await page.goto("/");
+
+    const row = page
+      .locator("[data-sidebar='menu-item']")
+      .filter({ hasText: "Important roadmap" });
+    await expect(row).toBeVisible();
+
+    await row.hover();
+    await row.getByRole("button", { name: "Chat options" }).click();
+    await page.getByRole("menuitem", { name: "Pin chat" }).click();
+
+    await expect(page.getByText("Pinned", { exact: true })).toBeVisible();
+
+    // Reload and confirm pin persists durably.
+    await page.reload();
+    await expect(page.getByText("Pinned", { exact: true })).toBeVisible();
+    await expect(row).toBeVisible();
+
+    // Unpin removes the Pinned section cleanly.
+    await row.hover();
+    await row.getByRole("button", { name: "Chat options" }).click();
+    await page.getByRole("menuitem", { name: "Unpin chat" }).click();
+    await expect(page.getByText("Pinned", { exact: true })).toHaveCount(0);
+    await expect(row).toBeVisible();
+  });
 });

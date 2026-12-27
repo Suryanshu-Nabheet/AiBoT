@@ -12,6 +12,8 @@ export interface Conversation {
   createdAt: string;
   messages: Message[];
   updatedAt: string;
+  /** ISO timestamp when the chat was pinned in the sidebar. */
+  pinnedAt?: string;
   /** Rolling, model-generated continuity context for histories beyond the window. */
   contextSummary?: string;
   contextSummaryMessageCount?: number;
@@ -145,13 +147,16 @@ export function saveConversation(conversation: Conversation, debounceMs = 400) {
   if (typeof window === "undefined") return;
 
   const map = loadCache();
+  const previous = map[conversation.id];
   map[conversation.id] = {
     ...conversation,
-    contextSummary:
-      conversation.contextSummary ?? map[conversation.id]?.contextSummary,
+    pinnedAt: Object.prototype.hasOwnProperty.call(conversation, "pinnedAt")
+      ? conversation.pinnedAt
+      : previous?.pinnedAt,
+    contextSummary: conversation.contextSummary ?? previous?.contextSummary,
     contextSummaryMessageCount:
       conversation.contextSummaryMessageCount ??
-      map[conversation.id]?.contextSummaryMessageCount,
+      previous?.contextSummaryMessageCount,
     updatedAt: new Date().toISOString(),
   };
   saveSharedChatMemory(map[conversation.id]);
@@ -187,13 +192,16 @@ export function flushSaveConversation(conversation: Conversation) {
   if (typeof window === "undefined") return;
 
   const map = loadCache();
+  const previous = map[conversation.id];
   map[conversation.id] = {
     ...conversation,
-    contextSummary:
-      conversation.contextSummary ?? map[conversation.id]?.contextSummary,
+    pinnedAt: Object.prototype.hasOwnProperty.call(conversation, "pinnedAt")
+      ? conversation.pinnedAt
+      : previous?.pinnedAt,
+    contextSummary: conversation.contextSummary ?? previous?.contextSummary,
     contextSummaryMessageCount:
       conversation.contextSummaryMessageCount ??
-      map[conversation.id]?.contextSummaryMessageCount,
+      previous?.contextSummaryMessageCount,
     updatedAt: new Date().toISOString(),
   };
   saveSharedChatMemory(map[conversation.id]);
@@ -205,6 +213,27 @@ export function flushSaveConversation(conversation: Conversation) {
   }
   persistCacheToSessionStorage();
   flushSharedChatMemory();
+}
+
+/** Pin or unpin a conversation (and its primary arena lane, if present). */
+export function setConversationPinned(
+  id: string,
+  pinned: boolean,
+): string | undefined {
+  if (!id || typeof window === "undefined") return undefined;
+  const map = loadCache();
+  const pinnedAt = pinned ? new Date().toISOString() : undefined;
+  let updated = false;
+  for (const targetId of [id, `${id}::arena-a`]) {
+    const existing = map[targetId];
+    if (!existing) continue;
+    map[targetId] = { ...existing, pinnedAt };
+    updated = true;
+  }
+  if (updated) {
+    persistCacheToSessionStorage();
+  }
+  return pinnedAt;
 }
 
 /** Persist a compact continuity summary without changing visible chat messages. */

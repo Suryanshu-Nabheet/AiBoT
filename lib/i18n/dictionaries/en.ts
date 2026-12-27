@@ -185,7 +185,13 @@ export const en = {
   // Nav / sidebar
   "nav.search.placeholder": "Search chats...",
   "nav.newChat": "New Chat",
+  "nav.pinnedChats": "Pinned",
   "nav.recentChats": "Recent",
+  "nav.emptyChats": "No chats yet",
+  "nav.pinChat": "Pin chat",
+  "nav.unpinChat": "Unpin chat",
+  "nav.chatPinned": "Chat pinned",
+  "nav.chatUnpinned": "Chat unpinned",
   "nav.voice": "Voice",
   "nav.madeBy": "Made by Suryanshu Nabheet",
   "nav.toggleSidebar": "Toggle Sidebar",

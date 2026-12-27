@@ -16,6 +16,7 @@ interface ExecutionContextType {
   addExecution: (execution: Execution) => void;
   removeExecution: (id: string) => void;
   updateExecution: (id: string, updates: Partial<Execution>) => void;
+  togglePinExecution: (id: string) => boolean;
   refreshExecutions: () => void;
 }
 
