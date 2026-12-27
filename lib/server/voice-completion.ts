@@ -32,7 +32,8 @@ export type VoiceCompletionResult =
 export async function completeVoiceChat(params: {
   model: string;
   systemPrompt: string;
-  userContent: unknown;
+  userContent?: unknown;
+  messages?: Array<{ role: "user" | "assistant"; content: unknown }>;
   customKeys?: CustomKeys;
   temperature?: number;
   maxTokens?: number;
@@ -42,9 +43,10 @@ export async function completeVoiceChat(params: {
     model,
     systemPrompt,
     userContent,
+    messages: multiTurnMessages,
     customKeys,
-    temperature = 0.5,
-    maxTokens = 4000,
+    temperature = 0.65,
+    maxTokens = 700,
     timeoutMs = 120_000,
   } = params;
 
@@ -99,6 +101,11 @@ export async function completeVoiceChat(params: {
   }
 
   try {
+    const turnMessages =
+      multiTurnMessages && multiTurnMessages.length > 0
+        ? multiTurnMessages
+        : [{ role: "user" as const, content: userContent }];
+
     if (route.kind === "anthropic") {
       const response = await fetch(route.url, {
         method: "POST",
@@ -110,12 +117,10 @@ export async function completeVoiceChat(params: {
         body: JSON.stringify({
           model: route.model,
           system: systemPrompt,
-          messages: [
-            {
-              role: "user",
-              content: toAnthropicMultimodalContent(userContent),
-            },
-          ],
+          messages: turnMessages.map((msg) => ({
+            role: msg.role,
+            content: toAnthropicMultimodalContent(msg.content),
+          })),
           max_tokens: maxTokens,
           temperature,
         }),
@@ -165,10 +170,7 @@ export async function completeVoiceChat(params: {
       },
       body: JSON.stringify({
         model: route.model,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userContent },
-        ],
+        messages: [{ role: "system", content: systemPrompt }, ...turnMessages],
         temperature,
         max_tokens: maxTokens,
       }),

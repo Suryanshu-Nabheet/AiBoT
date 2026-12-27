@@ -53,7 +53,7 @@ describe("voice transcript utilities", () => {
     );
     expect(cleaned).not.toContain("**");
     expect(cleaned).not.toContain("console.log");
-    expect(cleaned).toContain("Code block omitted.");
+    expect(cleaned).toContain("I can share that code in regular chat");
     expect(cleaned).toContain("docs");
     expect(cleaned).not.toContain("https://example.com");
   });

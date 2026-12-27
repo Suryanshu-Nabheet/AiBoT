@@ -97,6 +97,7 @@ export const voiceRequestSchema = z.object({
       message: "At least one user message is required",
     }),
   attachments: z.array(voiceAttachmentSchema).max(8).optional(),
+  locale: z.string().max(10).optional(),
   ...voiceModelFields,
 });
 

@@ -39,6 +39,10 @@ import {
   cleanVoiceSpeechText,
   pickBestSpeechVoice,
 } from "@/lib/voice/transcript";
+import {
+  normalizeSpokenText,
+  splitIntoSpokenSentences,
+} from "@/lib/voice/spoken-response";
 import { useModel } from "@/hooks/use-model";
 import { useSettings } from "@/contexts/settings-context";
 import { sanitizeCustomKeysForRequest } from "@/lib/chat/sanitize-custom-keys";
@@ -77,6 +81,11 @@ export default function VoicePage() {
   });
 
   const synthRef = useRef<SpeechSynthesis | null>(null);
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsObjectUrlRef = useRef<string | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const speechTokenRef = useRef(0);
+  const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -197,6 +206,25 @@ export default function VoicePage() {
     }
   }, []);
 
+  const stopSpeechPlayback = useCallback(() => {
+    speechTokenRef.current += 1;
+    ttsAbortRef.current?.abort();
+    ttsAbortRef.current = null;
+    if (ttsAudioRef.current) {
+      ttsAudioRef.current.pause();
+      ttsAudioRef.current.src = "";
+      ttsAudioRef.current = null;
+    }
+    if (ttsObjectUrlRef.current) {
+      URL.revokeObjectURL(ttsObjectUrlRef.current);
+      ttsObjectUrlRef.current = null;
+    }
+    activeUtteranceRef.current = null;
+    synthRef.current?.cancel();
+    stopAudioMeter();
+    setIsSpeaking(false);
+  }, [stopAudioMeter]);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     synthRef.current = window.speechSynthesis ?? null;
@@ -212,47 +240,165 @@ export default function VoicePage() {
       ) {
         mediaRecorderRef.current.stop();
       }
-      stopAudioMeter();
-      synthRef.current?.cancel();
+      stopSpeechPlayback();
     };
-  }, [stopAudioMeter]);
+  }, [stopSpeechPlayback]);
 
-  const speakResponse = useCallback(
-    (text: string) => {
+  const speakWithBrowserVoice = useCallback(
+    (cleanText: string, token: number) => {
       const synth = synthRef.current;
       if (!synth) return;
-      synth.cancel();
 
-      const cleanText = cleanVoiceSpeechText(text);
-      if (!cleanText) return;
+      const chunks = splitIntoSpokenSentences(cleanText);
+      if (chunks.length === 0) return;
 
-      const speakWithVoices = () => {
-        const utterance = new SpeechSynthesisUtterance(cleanText);
-        utterance.lang = locale === "hi" ? "hi-IN" : "en-US";
-        utterance.rate = 1.0;
-        utterance.pitch = 1.0;
-
+      const playQueue = () => {
+        if (speechTokenRef.current !== token) return;
         const chosen = pickBestSpeechVoice(synth.getVoices(), locale);
-        if (chosen) utterance.voice = chosen;
+        let index = 0;
 
-        utterance.onstart = () => setIsSpeaking(true);
-        utterance.onend = () => setIsSpeaking(false);
-        utterance.onerror = () => setIsSpeaking(false);
-        synth.speak(utterance);
+        const playNext = () => {
+          if (speechTokenRef.current !== token) return;
+          if (index >= chunks.length) {
+            activeUtteranceRef.current = null;
+            setIsSpeaking(false);
+            return;
+          }
+          const utterance = new SpeechSynthesisUtterance(chunks[index]);
+          utterance.lang =
+            chosen?.lang || (locale === "hi" ? "hi-IN" : "en-GB");
+          // Calm, poised, warm Jarvis-like pacing rather than rushed default TTS.
+          utterance.rate = locale === "hi" ? 0.98 : 0.96;
+          utterance.pitch = locale === "hi" ? 1.0 : 0.94;
+          if (chosen) utterance.voice = chosen;
+
+          activeUtteranceRef.current = utterance;
+          utterance.onstart = () => {
+            if (speechTokenRef.current === token) setIsSpeaking(true);
+          };
+          utterance.onend = () => {
+            if (speechTokenRef.current !== token) return;
+            index += 1;
+            playNext();
+          };
+          utterance.onerror = () => {
+            if (speechTokenRef.current !== token) return;
+            activeUtteranceRef.current = null;
+            setIsSpeaking(false);
+          };
+          synth.speak(utterance);
+        };
+
+        playNext();
       };
 
       if (synth.getVoices().length > 0) {
-        speakWithVoices();
+        playQueue();
       } else {
         const handleVoices = () => {
           synth.removeEventListener("voiceschanged", handleVoices);
-          speakWithVoices();
+          playQueue();
         };
         synth.addEventListener("voiceschanged", handleVoices);
-        speakWithVoices();
+        playQueue();
       }
     },
     [locale],
+  );
+
+  const speakResponse = useCallback(
+    async (text: string) => {
+      stopSpeechPlayback();
+      const token = speechTokenRef.current;
+      const cleanText = cleanVoiceSpeechText(text);
+      if (!cleanText) return;
+
+      const openaiKey = apiKeys.openai?.trim();
+      if (openaiKey) {
+        const controller = new AbortController();
+        ttsAbortRef.current = controller;
+        try {
+          const res = await fetch("/api/tts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: cleanText, locale, openaiKey }),
+            signal: controller.signal,
+          });
+          if (speechTokenRef.current !== token) return;
+          if (res.ok) {
+            const blob = await res.blob();
+            if (speechTokenRef.current !== token) return;
+            const url = URL.createObjectURL(blob);
+            ttsObjectUrlRef.current = url;
+            const audio = new Audio(url);
+            audio.crossOrigin = "anonymous";
+            ttsAudioRef.current = audio;
+
+            // Feed real output audio waveform into the cloud orb.
+            try {
+              const AudioCtx =
+                window.AudioContext ||
+                (
+                  window as Window & {
+                    webkitAudioContext?: typeof AudioContext;
+                  }
+                ).webkitAudioContext;
+              if (AudioCtx) {
+                const ctx = new AudioCtx();
+                const src = ctx.createMediaElementSource(audio);
+                const analyser = ctx.createAnalyser();
+                analyser.fftSize = 256;
+                analyser.smoothingTimeConstant = 0.72;
+                src.connect(analyser);
+                analyser.connect(ctx.destination);
+                audioContextRef.current = ctx;
+
+                const buffer = new Uint8Array(analyser.frequencyBinCount);
+                const tick = () => {
+                  if (speechTokenRef.current !== token) return;
+                  analyser.getByteFrequencyData(buffer);
+                  let sum = 0;
+                  for (let i = 0; i < buffer.length; i += 1) {
+                    sum += buffer[i] ?? 0;
+                  }
+                  const avg = sum / buffer.length / 255;
+                  audioLevelRef.current = Math.min(1, avg * 3.0);
+                  rafRef.current = window.requestAnimationFrame(tick);
+                };
+                rafRef.current = window.requestAnimationFrame(tick);
+              }
+            } catch {
+              // Playback still works cleanly without waveform metering.
+            }
+
+            audio.onplay = () => {
+              if (speechTokenRef.current === token) setIsSpeaking(true);
+            };
+            audio.onended = () => {
+              if (speechTokenRef.current === token) stopSpeechPlayback();
+            };
+            audio.onerror = () => {
+              if (speechTokenRef.current === token) {
+                stopSpeechPlayback();
+                speakWithBrowserVoice(cleanText, token);
+              }
+            };
+            await audio.play();
+            return;
+          }
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+          // Fall through cleanly to local browser voice.
+        } finally {
+          if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
+        }
+      }
+
+      if (speechTokenRef.current === token) {
+        speakWithBrowserVoice(cleanText, token);
+      }
+    },
+    [apiKeys.openai, locale, speakWithBrowserVoice, stopSpeechPlayback],
   );
 
   const processUserMessage = useCallback(
@@ -277,10 +423,15 @@ export default function VoicePage() {
 
         if (modelId.startsWith("ollama/")) {
           const ollamaModel = modelId.replace("ollama/", "");
-          const systemPrompt = composeVoiceSystemPrompt(VOICE_SYSTEM_PROMPT, {
-            id: modelId,
-            name: ollamaModel,
-          });
+          const systemPrompt = composeVoiceSystemPrompt(
+            VOICE_SYSTEM_PROMPT,
+            { id: modelId, name: ollamaModel },
+            undefined,
+            {
+              userQuery: normalizedText,
+              locale: locale === "hi" ? "hi" : "en",
+            },
+          );
           const res = await postOllamaChat(ollamaUrl, {
             model: ollamaModel,
             messages: [
@@ -292,7 +443,7 @@ export default function VoicePage() {
             ],
             stream: true,
             think: false,
-            options: { num_ctx: 8_192, num_predict: 1_024 },
+            options: { num_ctx: 8_192, num_predict: 650 },
           });
           if (!res.ok || !res.body) {
             throw new Error("Local Ollama voice request failed.");
@@ -313,7 +464,7 @@ export default function VoicePage() {
           }
           const tail = deltaFromOllamaLine(buffer);
           if (tail) aiResponse += tail;
-          aiResponse = aiResponse.trim();
+          aiResponse = normalizeSpokenText(aiResponse) || aiResponse.trim();
         } else {
           const res = await fetch("/api/voice", {
             method: "POST",
@@ -324,6 +475,7 @@ export default function VoicePage() {
                 content: m.content,
               })),
               model: modelId,
+              locale,
               customKeys: sanitizeCustomKeysForRequest(apiKeys),
             }),
           });
@@ -352,7 +504,7 @@ export default function VoicePage() {
           content: aiResponse,
         };
         setMessages((prev) => [...prev, aiMsg]);
-        speakResponse(aiResponse);
+        void speakResponse(aiResponse);
       } catch (error) {
         console.error("Voice mode error:", error);
         toast.error(
@@ -363,13 +515,12 @@ export default function VoicePage() {
         submittingRef.current = false;
       }
     },
-    [apiKeys, modelId, ollamaUrl, speakResponse],
+    [apiKeys, locale, modelId, ollamaUrl, speakResponse],
   );
 
   const startListening = useCallback(async () => {
-    if (synthRef.current?.speaking) {
-      synthRef.current.cancel();
-      setIsSpeaking(false);
+    if (isSpeaking || synthRef.current?.speaking || ttsAudioRef.current) {
+      stopSpeechPlayback();
     }
 
     transcriptRef.current = "";
@@ -513,10 +664,12 @@ export default function VoicePage() {
     recognition.start();
   }, [
     apiKeys.openai,
+    isSpeaking,
     locale,
     processUserMessage,
     startAudioMeter,
     stopAudioMeter,
+    stopSpeechPlayback,
   ]);
 
   const stopActiveVoice = useCallback(() => {
@@ -529,11 +682,8 @@ export default function VoicePage() {
     ) {
       mediaRecorderRef.current.stop();
     }
-    if (isSpeaking || synthRef.current?.speaking) {
-      synthRef.current?.cancel();
-      setIsSpeaking(false);
-    }
-  }, [isSpeaking]);
+    stopSpeechPlayback();
+  }, [stopSpeechPlayback]);
 
   const handlePrimaryToggle = useCallback(() => {
     if (isProcessing) return;

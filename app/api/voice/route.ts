@@ -11,9 +11,11 @@ import {
   buildMultimodalUserContent,
   normalizeLegacyAttachment,
 } from "@/lib/chat/attachments";
+import { normalizeSpokenText } from "@/lib/voice/spoken-response";
 import { completeVoiceChat } from "@/lib/server/voice-completion";
 import { protectApiRequest } from "@/lib/server/request-security";
 import { voiceRequestSchema } from "@/lib/server/request-schemas";
+import type { Locale } from "@/lib/i18n";
 
 export async function POST(req: NextRequest) {
   const blocked = protectApiRequest(req, {
@@ -30,49 +32,48 @@ export async function POST(req: NextRequest) {
         { message: "Invalid voice request" },
         { status: 400 },
       );
-    const { messages, attachments, model, customKeys } = parsed.data;
+    const { messages, attachments, model, customKeys, locale } = parsed.data;
     const normalized = (attachments ?? []).map((a) =>
       normalizeLegacyAttachment(a),
     );
 
-    const lastUser = [...messages].reverse().find((m) => m.role === "user");
-    const prior = messages.filter((m) => m !== lastUser);
-    const lastText =
-      typeof lastUser?.content === "string"
-        ? lastUser.content
-        : "Continue the voice conversation.";
+    const lastUserIndex = messages.map((m) => m.role).lastIndexOf("user");
+    const lastUser = lastUserIndex >= 0 ? messages[lastUserIndex] : undefined;
+    const lastQueryText =
+      typeof lastUser?.content === "string" ? lastUser.content : "";
 
-    const historyBlock =
-      prior.length > 0
-        ? prior
-            .map((m) => {
-              const text =
-                typeof m.content === "string"
-                  ? m.content
-                  : "[multimodal message]";
-              return `${m.role === "assistant" ? "Assistant" : "User"}: ${text}`;
-            })
-            .join("\n")
-        : "";
-
-    const promptText = historyBlock
-      ? `Conversation so far:\n${historyBlock}\n\nUser: ${lastText}`
-      : lastText;
-
-    const userContent = buildMultimodalUserContent(promptText, normalized);
-
-    const systemPrompt = composeVoiceSystemPrompt(VOICE_SYSTEM_PROMPT, {
-      id: model,
-      name: model,
+    // Send true multi-turn conversation history so the model speaks naturally
+    // rather than treating a flattened transcript blob as a writing task.
+    const turnMessages = messages.map((m, idx) => {
+      if (idx === lastUserIndex && normalized.length > 0) {
+        return {
+          role: m.role,
+          content: buildMultimodalUserContent(
+            lastQueryText || "Continue the voice conversation.",
+            normalized,
+          ),
+        };
+      }
+      return { role: m.role, content: m.content };
     });
+
+    const systemPrompt = composeVoiceSystemPrompt(
+      VOICE_SYSTEM_PROMPT,
+      { id: model, name: model },
+      undefined,
+      {
+        userQuery: lastQueryText,
+        locale: (locale === "hi" ? "hi" : "en") as Locale,
+      },
+    );
 
     const result = await completeVoiceChat({
       model,
       systemPrompt,
-      userContent,
+      messages: turnMessages,
       customKeys,
-      temperature: 0.7,
-      maxTokens: 1000,
+      temperature: 0.65,
+      maxTokens: 650,
       timeoutMs: 90_000,
     });
 
@@ -80,7 +81,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(result.body, { status: result.status });
     }
 
-    return NextResponse.json({ content: result.content, model: result.model });
+    const spokenContent = normalizeSpokenText(result.content) || result.content;
+    return NextResponse.json({ content: spokenContent, model: result.model });
   } catch (error) {
     console.error("API Error:", error);
     return NextResponse.json(

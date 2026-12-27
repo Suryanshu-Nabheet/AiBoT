@@ -5,6 +5,8 @@
  * See LICENSE file for details
  */
 
+import { normalizeSpokenText } from "@/lib/voice/spoken-response";
+
 export type SpeechResultLike = {
   isFinal?: boolean;
   0?: { transcript?: string };
@@ -75,20 +77,16 @@ function dedupeAdjacentOverlap(parts: string[]): string {
   return acc;
 }
 
-/** Strip Markdown syntax before passing text to SpeechSynthesis. */
+/** Strip Markdown, LaTeX, links, and symbols before passing text to SpeechSynthesis. */
 export function cleanVoiceSpeechText(raw: string): string {
-  return raw
-    .replace(/```[\s\S]*?```/g, " Code block omitted. ")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/[*_~#>]/g, "")
-    .replace(/\n+/g, ". ")
-    .replace(/\s{2,}/g, " ")
-    .trim();
+  return normalizeSpokenText(raw);
 }
 
-/** Pick the highest-quality local SpeechSynthesis voice for the requested locale. */
+/**
+ * Pick the warmest, least robotic SpeechSynthesis voice available locally.
+ * For English, prioritizes refined British male ("Jarvis-style") Enhanced/Natural
+ * voices first, then natural neural English voices.
+ */
 export function pickBestSpeechVoice(
   voices: SpeechSynthesisVoice[],
   locale: string,
@@ -101,23 +99,46 @@ export function pickBestSpeechVoice(
   const pool = matching.length > 0 ? matching : voices;
 
   const preferredNames = isHindi
-    ? ["Google हिन्दी", "Lekha", "Neerja"]
+    ? [
+        "Microsoft Madhur Online (Natural)",
+        "Google हिन्दी",
+        "Microsoft Swara Online (Natural)",
+        "Lekha",
+        "Neerja",
+      ]
     : [
+        // Refined calm British male (closest built-in voice to Jarvis)
+        "Daniel (Premium)",
+        "Daniel (Enhanced)",
+        "Oliver (Enhanced)",
+        "Arthur (Enhanced)",
+        "Malcolm (Enhanced)",
+        "Microsoft Ryan Online (Natural)",
+        "Google UK English Male",
+        "Daniel",
+        "Oliver",
+        "Arthur",
+        "Microsoft George",
+        // Natural fallback voices
+        "Microsoft Guy Online (Natural)",
         "Google US English",
+        "Samantha (Enhanced)",
         "Samantha",
         "Aria",
         "Ava",
-        "Zira",
         "Natural",
         "Enhanced",
       ];
 
   for (const target of preferredNames) {
-    const found = pool.find((v) => v.name.includes(target));
+    const found = pool.find((v) =>
+      v.name.toLowerCase().includes(target.toLowerCase()),
+    );
     if (found) return found;
   }
 
   return (
+    pool.find((v) => v.lang.toLowerCase() === (isHindi ? "hi-in" : "en-gb")) ??
     pool.find((v) => v.lang.toLowerCase() === (isHindi ? "hi-in" : "en-us")) ??
     pool[0]
   );

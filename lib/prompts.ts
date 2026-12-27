@@ -141,16 +141,29 @@ export function buildChatSystemPrompt(options: {
   );
 }
 
-/** Voice uses the same platform + model + role stacking as chat. */
+/**
+ * Voice prompt: keep turns purely conversational and spoken.
+ * Only attach platform/model identity when the user explicitly asks who they're talking to.
+ */
 export function composeVoiceSystemPrompt(
   rolePrompt: string,
   model: ModelRef,
   extraBlocks?: string[],
+  options?: { userQuery?: string; locale?: Locale },
 ): string {
-  return composeSystemPromptWithIdentity(
-    AIBOT_PLATFORM_CONTEXT,
-    rolePrompt,
-    model,
-    extraBlocks,
-  );
+  const parts: string[] = [];
+  if (
+    !options?.userQuery ||
+    IDENTITY_PROMPT_PATTERN.test(options.userQuery.trim())
+  ) {
+    parts.push(AIBOT_PLATFORM_CONTEXT, `Active model: ${model.name}.`);
+  }
+  parts.push(rolePrompt);
+  if (options?.locale && options.locale !== "en") {
+    parts.push(localeReplyDirective(options.locale));
+  }
+  if (extraBlocks?.length) {
+    parts.push(...extraBlocks);
+  }
+  return parts.join("\n\n");
 }
