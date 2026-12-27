@@ -6,9 +6,13 @@
  */
 
 import { test, expect } from "@playwright/test";
-import { mockChatStream, mockWebSearchApi } from "./helpers/mock-chat";
+import {
+  mockChatStream,
+  mockThinkingChatStream,
+  mockWebSearchApi,
+} from "./helpers/mock-chat";
 
-test.describe("Web search mode", () => {
+test.describe("Autonomous web research", () => {
   test("renders answer links as clean source previews with or without search", async ({
     page,
   }) => {
@@ -34,12 +38,7 @@ test.describe("Web search mode", () => {
     );
   });
 
-  test("does not search for a greeting when web search is enabled", async ({
-    page,
-  }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("aibot_web_search_enabled", "true");
-    });
+  test("does not search for a greeting automatically", async ({ page }) => {
     await mockWebSearchApi(page);
     await mockChatStream(page, "Hello! How can I help you today?");
 
@@ -65,32 +64,20 @@ test.describe("Web search mode", () => {
     expect(webSearchRequests).toBe(0);
   });
 
-  test("cancels a pending Web search approval without sending a chat request", async ({
+  test("automatically searches for fresh news without any approval prompt bar", async ({
     page,
   }) => {
-    let chatRequests = 0;
+    await mockWebSearchApi(page);
+    await mockChatStream(page, "Here are the latest OpenAI Sora updates.");
+
     let webSearchRequests = 0;
-    await page.route("**/api/chat", async (route) => {
-      if (route.request().method() === "POST") chatRequests += 1;
-      await route.fulfill({
-        status: 200,
-        contentType: "text/event-stream",
-        body: [
-          `data: ${JSON.stringify({ choices: [{ delta: { content: "Hello!" } }] })}`,
-          "",
-          "data: [DONE]",
-          "",
-          "",
-        ].join("\n"),
-      });
-    });
-    await page.route("**/api/web-search", async (route) => {
-      if (route.request().method() === "POST") webSearchRequests += 1;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ batches: [] }),
-      });
+    page.on("request", (request) => {
+      if (
+        request.url().includes("/api/web-search") &&
+        request.method() === "POST"
+      ) {
+        webSearchRequests += 1;
+      }
     });
 
     await page.goto("/");
@@ -98,30 +85,23 @@ test.describe("Web search mode", () => {
       .getByPlaceholder(/message aibot/i)
       .fill("What are the latest OpenAI Sora updates?");
     await page.getByRole("button", { name: /send message/i }).click();
-    await expect(
-      page.getByRole("button", { name: /search web/i }),
-    ).toBeVisible();
 
-    await page.getByRole("button", { name: /stop generating/i }).click();
+    await expect(
+      page.getByText(/here are the latest openai sora updates/i),
+    ).toBeVisible({ timeout: 15_000 });
+    expect(webSearchRequests).toBe(1);
     await expect(page.getByRole("button", { name: /search web/i })).toHaveCount(
       0,
     );
     await expect(page.getByText(/web search requested/i)).toHaveCount(0);
-
-    await page.getByPlaceholder(/send follow-up/i).fill("hi");
-    await page.getByRole("button", { name: /send message/i }).click();
-    await expect(page.getByText("Hello!")).toBeVisible({ timeout: 15_000 });
-    expect(chatRequests).toBe(1);
-    expect(webSearchRequests).toBe(0);
   });
 
-  test("keeps search evidence in both Thinking stages", async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("aibot_web_search_enabled", "true");
-      localStorage.setItem("aibot_thinking_enabled", "true");
-    });
+  test("automatically combines Thinking and Web Search for a fresh comparison query", async ({
+    page,
+  }) => {
     await mockWebSearchApi(page);
 
+    const events: string[] = [];
     const chatBodies: {
       thinkingStage?: string;
       messages?: { role: string; content: unknown }[];
@@ -135,9 +115,10 @@ test.describe("Web search mode", () => {
         .request()
         .postDataJSON() as (typeof chatBodies)[number];
       chatBodies.push(body);
+      events.push(body.thinkingStage === "thinking" ? "thinking" : "final");
       const responseText =
         body.thinkingStage === "thinking"
-          ? "I’ll verify Region X’s latest update against the supplied source and note any gaps."
+          ? "I’ll verify Region X’s latest update against live sources and compare it."
           : "Region X's update takes effect this week ([source](https://example.com/news/region-x)).";
       const sse = [
         `data: ${JSON.stringify({ choices: [{ delta: { content: responseText } }] })}`,
@@ -156,13 +137,11 @@ test.describe("Web search mode", () => {
     await page.goto("/");
     await page
       .getByPlaceholder(/message aibot/i)
-      .fill("latest news about Region X");
+      .fill("Compare the latest news about Region X vs Region Y tradeoffs");
     await page.getByRole("button", { name: /send message/i }).click();
 
     await expect(page.getByText(/region x's update takes effect/i)).toBeVisible(
-      {
-        timeout: 15_000,
-      },
+      { timeout: 15_000 },
     );
     expect(chatBodies.map((body) => body.thinkingStage)).toEqual([
       "thinking",
@@ -191,19 +170,11 @@ test.describe("Web search mode", () => {
     await expect(
       page.getByText(/I’ll verify Region X’s latest update/i),
     ).toBeVisible();
-    await expect(
-      page.getByText(/Request:|Approach:|Evidence:|Uncertainty:/i),
-    ).toHaveCount(0);
   });
 
-  test("can search after the Thinking plan and include evidence in the answer stage", async ({
+  test("silently runs web search after a Thinking plan requests live docs without asking approval", async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("aibot_web_search_enabled", "true");
-      localStorage.setItem("aibot_thinking_enabled", "true");
-    });
-
     const events: string[] = [];
     const chatBodies: { thinkingStage?: string; messages?: unknown[] }[] = [];
     await page.route("**/api/chat", async (route) => {
@@ -266,13 +237,18 @@ test.describe("Web search mode", () => {
     await page.goto("/");
     await page
       .getByPlaceholder(/message aibot/i)
-      .fill("Compare Alpha and Beta using the descriptions I provided.");
+      .fill(
+        "Think step by step and compare Alpha and Beta using the descriptions I provided.",
+      );
     await page.getByRole("button", { name: /send message/i }).click();
     await expect(
       page.getByText("The official documentation supports this comparison."),
     ).toBeVisible({ timeout: 15_000 });
 
     expect(events).toEqual(["thinking", "search", "final"]);
+    await expect(page.getByRole("button", { name: /search web/i })).toHaveCount(
+      0,
+    );
     const finalRequest = chatBodies.at(-1);
     const userMessage = finalRequest?.messages?.find(
       (message) =>
@@ -287,104 +263,15 @@ test.describe("Web search mode", () => {
         : JSON.stringify(userMessage?.content ?? "");
     expect(content).toContain("WEB SEARCH EVIDENCE");
     expect(content).toContain("Official documentation comparison evidence.");
-    await page.getByRole("button", { name: /thinking/i }).click();
-    await expect(
-      page.getByText(
-        /I found 1 relevant source and will use the relevant evidence/i,
-      ),
-    ).toBeVisible();
   });
 
-  test("keeps a Thinking-triggered search request open until the user approves", async ({
+  test("sends the original request for server-side focused query planning automatically", async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("aibot_web_search_enabled", "false");
-      localStorage.setItem("aibot_thinking_enabled", "true");
+    await mockThinkingChatStream(page, {
+      notes: "I will verify the current framework updates and compare them.",
+      answer: "I found the relevant framework details.",
     });
-
-    const events: string[] = [];
-    const chatBodies: { thinkingStage?: string; messages?: unknown[] }[] = [];
-    await page.route("**/api/chat", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      const body = route
-        .request()
-        .postDataJSON() as (typeof chatBodies)[number];
-      chatBodies.push(body);
-      const stage = body.thinkingStage;
-      events.push(stage === "thinking" ? "thinking" : "final");
-      const text =
-        stage === "thinking"
-          ? "I’ll verify the current official documentation for these options before comparing them."
-          : "I found no current sources, so this comparison is limited to the details provided.";
-      const sse = [
-        `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}`,
-        "",
-        "data: [DONE]",
-        "",
-        "",
-      ].join("\n");
-      await route.fulfill({
-        status: 200,
-        contentType: "text/event-stream",
-        body: sse,
-      });
-    });
-    await page.route("**/api/web-search", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      events.push("search");
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ batches: [] }),
-      });
-    });
-
-    await page.goto("/");
-    await page
-      .getByPlaceholder(/message aibot/i)
-      .fill("Compare Alpha and Beta using the descriptions I provided.");
-    await page.getByRole("button", { name: /send message/i }).click();
-
-    const searchButton = page.getByRole("button", { name: /search web/i });
-    await expect(searchButton).toBeVisible({ timeout: 15_000 });
-    await page.waitForTimeout(5_200);
-    await expect(searchButton).toBeVisible();
-    await searchButton.click();
-    await expect(
-      page.getByText(/this comparison is limited to the details provided/i),
-    ).toBeVisible({ timeout: 15_000 });
-
-    expect(events).toEqual(["thinking", "search", "final"]);
-    const finalUserMessage = chatBodies
-      .at(-1)
-      ?.messages?.find(
-        (message) =>
-          typeof message === "object" &&
-          message !== null &&
-          "role" in message &&
-          message.role === "user",
-      ) as { content?: unknown } | undefined;
-    const content =
-      typeof finalUserMessage?.content === "string"
-        ? finalUserMessage.content
-        : JSON.stringify(finalUserMessage?.content ?? "");
-    expect(content).toContain("no sufficiently relevant sources");
-  });
-
-  test("sends the original request for server-side focused query planning", async ({
-    page,
-  }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("aibot_web_search_enabled", "true");
-    });
-    await mockChatStream(page, "I found the relevant framework details.");
 
     let searchRequest = "";
     let submittedUserMessage = "";
@@ -422,7 +309,6 @@ test.describe("Web search mode", () => {
     await page.goto("/");
     await page.getByPlaceholder(/message aibot/i).fill(prompt);
     await page.getByRole("button", { name: /send message/i }).click();
-    await page.getByRole("button", { name: /continue without/i }).click();
     await expect(
       page.getByText("I found the relevant framework details."),
     ).toBeVisible({ timeout: 15_000 });
@@ -434,9 +320,6 @@ test.describe("Web search mode", () => {
   test("appends web search context to the user message and shows sources", async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("aibot_web_search_enabled", "true");
-    });
     await mockWebSearchApi(page);
     await mockChatStream(
       page,
@@ -493,12 +376,9 @@ test.describe("Web search mode", () => {
     );
   });
 
-  test("shows inline search confirmation bar when web search is off and user asks for search", async ({
+  test("executes an explicit web search request immediately with zero approval prompt", async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("aibot_web_search_enabled", "false");
-    });
     await mockWebSearchApi(page);
     await mockChatStream(
       page,
@@ -512,17 +392,9 @@ test.describe("Web search mode", () => {
     );
     await page.getByRole("button", { name: /send message/i }).click();
 
-    // Verify the sleek interactive bar appears
-    const searchWebBtn = page.getByRole("button", { name: /search web/i });
-    await expect(searchWebBtn).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText(/web search requested/i)).toBeVisible();
-    await page.waitForTimeout(5_200);
-    await expect(searchWebBtn).toBeVisible();
-
-    // Click Search Web
-    await searchWebBtn.click();
-
-    // Verify search trace is shown and answer appears
+    await expect(page.getByRole("button", { name: /search web/i })).toHaveCount(
+      0,
+    );
     await expect(page.getByTestId("web-search-trace")).toBeVisible({
       timeout: 15_000,
     });

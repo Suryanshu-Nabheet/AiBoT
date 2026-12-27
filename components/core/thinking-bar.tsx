@@ -69,6 +69,7 @@ export function ThinkingBar({
   return (
     <motion.button
       type="button"
+      aria-expanded={isExpanded}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       onClick={onClick}

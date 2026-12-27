@@ -7,10 +7,6 @@ interface ComposerModelSlotProps {
   model: string;
   onModelChange: (model: string) => void;
   modelStorageKey?: string;
-  isThinking: boolean;
-  onThinkingChange?: (enabled: boolean) => void;
-  webSearchEnabled?: boolean;
-  onWebSearchChange?: (enabled: boolean) => void;
   showModelSelector: boolean;
   triggerClassName?: string;
 }
@@ -20,10 +16,6 @@ export function ComposerModelSlot({
   model,
   onModelChange,
   modelStorageKey,
-  isThinking,
-  onThinkingChange,
-  webSearchEnabled,
-  onWebSearchChange,
   showModelSelector,
   triggerClassName = "h-9",
 }: ComposerModelSlotProps) {
@@ -34,10 +26,6 @@ export function ComposerModelSlot({
       value={model}
       onValueChange={onModelChange}
       modelStorageKey={modelStorageKey}
-      thinkingEnabled={isThinking}
-      onThinkingChange={onThinkingChange}
-      webSearchEnabled={webSearchEnabled}
-      onWebSearchChange={onWebSearchChange}
       showModelList={showModelSelector}
       triggerVariant="compact"
       iconOnlyOnMobile

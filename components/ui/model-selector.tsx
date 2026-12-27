@@ -35,24 +35,12 @@ import {
   scoreCommandMatch,
 } from "@/lib/command-palette/catalog";
 import { BrandIcon } from "@/components/ui/brand-icon";
-import {
-  ThinkingModeSwitch,
-  thinkingAccentTextClass,
-} from "@/components/ui/thinking-mode-switch";
-import {
-  WebSearchModeSwitch,
-  webSearchAccentTextClass,
-} from "@/components/ui/web-search-mode-switch";
 interface ModelSelectorProps {
   value?: string;
   onValueChange?: (value: string) => void;
   disabled?: boolean;
   triggerClassName?: string;
   modelStorageKey?: string;
-  thinkingEnabled?: boolean;
-  onThinkingChange?: (enabled: boolean) => void;
-  webSearchEnabled?: boolean;
-  onWebSearchChange?: (enabled: boolean) => void;
   showModelList?: boolean;
   triggerVariant?: "default" | "compact";
   /** Keep compact composer controls readable on narrow screens. */
@@ -116,59 +104,12 @@ function ModelListItem({
   );
 }
 
-function ThinkingMenuRow({
-  label,
-  hint,
-  checked,
-  onCheckedChange,
-  variant = "thinking",
-}: {
-  label: string;
-  hint?: string;
-  checked: boolean;
-  onCheckedChange: (v: boolean) => void;
-  variant?: "thinking" | "webSearch";
-}) {
-  const accent =
-    variant === "webSearch"
-      ? webSearchAccentTextClass
-      : thinkingAccentTextClass;
-  const Switch =
-    variant === "webSearch" ? WebSearchModeSwitch : ThinkingModeSwitch;
-
-  return (
-    <div
-      className="flex items-center justify-between gap-3 border-b border-border/60 px-3 py-2.5"
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      <span
-        className={cn(
-          "text-sm font-medium",
-          checked ? accent : "text-foreground",
-        )}
-        title={hint ?? label}
-      >
-        {label}
-      </span>
-      <Switch
-        checked={checked}
-        onCheckedChange={onCheckedChange}
-        aria-label={label}
-      />
-    </div>
-  );
-}
-
 export function ModelSelector({
   value,
   onValueChange,
   disabled = false,
   triggerClassName,
   modelStorageKey = "preferredModel",
-  thinkingEnabled = false,
-  onThinkingChange,
-  webSearchEnabled = false,
-  onWebSearchChange,
   showModelList = true,
   triggerVariant = "default",
   iconOnlyOnMobile = false,
@@ -250,8 +191,6 @@ export function ModelSelector({
   };
 
   const selectedModelObj = availableModels.find((m) => m.id === selectedModel);
-  const showThinking = typeof onThinkingChange === "function";
-  const showWebSearch = typeof onWebSearchChange === "function";
 
   const fullModelLabel = selectedModelObj
     ? displayModelName(selectedModelObj.name)
@@ -335,23 +274,6 @@ export function ModelSelector({
               placeholder={t("model.search")}
               className="h-10 border-0 border-b border-border/50 text-sm"
             />
-            {showThinking && onThinkingChange && (
-              <ThinkingMenuRow
-                label={t("model.thinkingPower")}
-                hint={t("model.thinkingHint")}
-                checked={thinkingEnabled}
-                onCheckedChange={onThinkingChange}
-              />
-            )}
-            {showWebSearch && onWebSearchChange && (
-              <ThinkingMenuRow
-                variant="webSearch"
-                label={t("model.webSearchPower")}
-                hint={t("model.webSearchHint")}
-                checked={webSearchEnabled}
-                onCheckedChange={onWebSearchChange}
-              />
-            )}
             <CommandList className="min-h-0 max-h-[min(320px,40vh)] flex-1 scrollbar-thin p-1">
               <CommandEmpty className="py-6 text-sm text-muted-foreground">
                 {t("model.empty")}
@@ -397,29 +319,7 @@ export function ModelSelector({
               )}
             </CommandList>
           </Command>
-        ) : (
-          (showThinking || showWebSearch) && (
-            <div className="p-1">
-              {showThinking && onThinkingChange && (
-                <ThinkingMenuRow
-                  label={t("model.thinkingPower")}
-                  hint={t("model.thinkingHint")}
-                  checked={thinkingEnabled}
-                  onCheckedChange={onThinkingChange}
-                />
-              )}
-              {showWebSearch && onWebSearchChange && (
-                <ThinkingMenuRow
-                  variant="webSearch"
-                  label={t("model.webSearchPower")}
-                  hint={t("model.webSearchHint")}
-                  checked={webSearchEnabled}
-                  onCheckedChange={onWebSearchChange}
-                />
-              )}
-            </div>
-          )
-        )}
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

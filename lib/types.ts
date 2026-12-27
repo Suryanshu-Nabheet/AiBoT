@@ -240,16 +240,6 @@ export type Message = {
   webSearchTrace?: WebSearchTrace;
   /** Bounded, untrusted search evidence retained for follow-up turns. */
   webSearchContext?: string;
-  /** Active web-search confirmation prompt during response time. */
-  webSearchPrompt?: {
-    active: boolean;
-    query?: string;
-  };
-  /** Ask before switching a fast response to the optional two-stage Thinking flow. */
-  thinkingPrompt?: {
-    active: boolean;
-    reason?: string;
-  };
 };
 
 export type Messages = Message[];

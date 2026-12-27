@@ -12,7 +12,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ArrowDownIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { useChatSession } from "@/hooks/use-chat-session";
-import { Role } from "@/lib/types";
 import { ChatComposerHost } from "./chat-composer-host";
 import { usePromptQueue } from "@/hooks/use-prompt-queue";
 import type { ChatAttachment } from "@/lib/chat/attachments";
@@ -21,8 +20,6 @@ import { ChatThreadViewport } from "./chat-thread-viewport";
 import { useGlobalKeyPress } from "@/hooks/useGlobalKeyPress";
 import { useTranslation } from "@/hooks/use-translation";
 import { useSettings } from "@/contexts/settings-context";
-import { useThinkingMode } from "@/hooks/use-thinking-mode";
-import { useWebSearchMode } from "@/hooks/use-web-search-mode";
 import { PageShell } from "@/components/layout/page-shell";
 import { useRotatingChatStatus } from "@/hooks/use-rotating-chat-status";
 import {
@@ -43,10 +40,6 @@ export default function ChatInterface({
 }: ChatInterfaceProps = {}) {
   const { t, locale } = useTranslation();
   const { apiKeys } = useSettings();
-  const { thinkingEnabled: isThinking, setThinkingEnabled: setIsThinking } =
-    useThinkingMode("aibot_thinking_enabled");
-  const { webSearchEnabled: webSearchOn, setWebSearchEnabled: setWebSearchOn } =
-    useWebSearchMode();
 
   const {
     model,
@@ -55,38 +48,30 @@ export default function ChatInterface({
     setQuery,
     messages,
     isLoading,
+    turnPhase,
     attachments,
     setAttachments,
     handleSend,
     retryWithWebSearch,
-    confirmWebSearchPrompt,
-    confirmThinkingPrompt,
     stopHelpers,
   } = useChatSession({
     conversationId: initialConversationId,
     storageKey,
     viewMode: "direct",
-    webSearchEnabled: webSearchOn,
-    onWebSearchChange: setWebSearchOn,
-    onThinkingChange: setIsThinking,
   });
 
   const handleRetryWithWebSearch = useCallback(
     async (messageId: string, userQuery: string) => {
-      setWebSearchOn(true);
       await retryWithWebSearch(messageId, userQuery);
     },
-    [setWebSearchOn, retryWithWebSearch],
+    [retryWithWebSearch],
   );
-  const isSearchingWeb =
-    webSearchOn &&
-    isLoading &&
-    messages.length > 0 &&
-    messages[messages.length - 1]?.role === Role.User;
+  const isSearchingWeb = isLoading && turnPhase === "searching";
+  const isThinkingActive = isLoading && turnPhase === "thinking";
 
   const loadingStatus = useRotatingChatStatus(
     isLoading,
-    isThinking,
+    isThinkingActive,
     t,
     isSearchingWeb,
   );
@@ -182,7 +167,7 @@ export default function ChatInterface({
   });
 
   const promptQueue = usePromptQueue(isLoading, (item) =>
-    handleSend(item.prompt, item.attachments, undefined, isThinking),
+    handleSend(item.prompt, item.attachments),
   );
 
   const handleCreateChat = (e: React.FormEvent) => {
@@ -193,7 +178,7 @@ export default function ChatInterface({
       setAttachments([]);
       return;
     }
-    handleSend(undefined, undefined, undefined, isThinking);
+    handleSend();
   };
 
   const chatInputProps = {
@@ -207,16 +192,12 @@ export default function ChatInterface({
       prompt: string,
       queuedAttachments: ChatAttachment[],
     ) => {
-      void handleSend(prompt, queuedAttachments, undefined, isThinking, true);
+      void handleSend(prompt, queuedAttachments, undefined, false, true);
     },
     attachments,
     setAttachments,
     isListening,
     onSpeechToggle,
-    isThinking,
-    onThinkingChange: setIsThinking,
-    webSearchEnabled: webSearchOn,
-    onWebSearchChange: setWebSearchOn,
     model,
     onModelChange: setModel,
     modelStorageKey: storageKey,
@@ -266,8 +247,6 @@ export default function ChatInterface({
                 loadingStatus={loadingStatus}
                 endRef={messagesEndRef}
                 onRetryWithWebSearch={handleRetryWithWebSearch}
-                onConfirmWebSearchPrompt={confirmWebSearchPrompt}
-                onConfirmThinkingPrompt={confirmThinkingPrompt}
               />
             </div>
           </ChatThreadViewport>
@@ -299,7 +278,7 @@ export default function ChatInterface({
                 item.prompt,
                 item.attachments,
                 undefined,
-                isThinking,
+                false,
                 true,
               );
             }}

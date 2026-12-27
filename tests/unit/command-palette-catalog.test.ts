@@ -55,8 +55,8 @@ describe("command palette catalog", () => {
     expect(searchIds("side by side")).toEqual(["layout-arena"]);
     expect(searchIds("voice")).toContain("voice-mode");
     expect(searchIds("voice")[0]).toBe("voice-mode");
-    expect(searchIds("thinking")).toEqual(["select-model"]);
-    expect(searchIds("web search")).toEqual(["select-model"]);
+    expect(searchIds("thinking")).toEqual([]);
+    expect(searchIds("web search")).toEqual([]);
     expect(searchIds("language")).toEqual(["settings-general"]);
     expect(searchIds("memory")).toEqual(["settings-general"]);
     expect(searchIds("notifications")).toEqual(["settings-general"]);

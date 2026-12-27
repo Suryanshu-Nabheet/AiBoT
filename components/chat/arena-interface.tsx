@@ -18,11 +18,9 @@ import { usePromptQueue, type QueuedPrompt } from "@/hooks/use-prompt-queue";
 import type { ChatAttachment } from "@/lib/chat/attachments";
 import { ChatThread } from "./chat-thread";
 import { ChatThreadViewport } from "./chat-thread-viewport";
-import { Message, Role } from "@/lib/types";
+import { Message } from "@/lib/types";
 import { useTranslation } from "@/hooks/use-translation";
 import { PageShell } from "@/components/layout/page-shell";
-import { useThinkingMode } from "@/hooks/use-thinking-mode";
-import { useWebSearchMode } from "@/hooks/use-web-search-mode";
 import { useRotatingChatStatus } from "@/hooks/use-rotating-chat-status";
 import {
   useChatComposerClipboard,
@@ -36,34 +34,22 @@ function ArenaPanel({
   model,
   onModelChange,
   modelStorageKey,
-  thinkingEnabled,
-  onThinkingChange,
-  webSearchEnabled,
-  onWebSearchChange,
   triggerClassName,
   messages,
   isLoading,
   loadingStatus,
   onCopy,
   onRetryWithWebSearch,
-  onConfirmWebSearchPrompt,
-  onConfirmThinkingPrompt,
 }: {
   model: string;
   onModelChange: (model: string) => void;
   modelStorageKey: string;
-  thinkingEnabled: boolean;
-  onThinkingChange: (enabled: boolean) => void;
-  webSearchEnabled: boolean;
-  onWebSearchChange: (enabled: boolean) => void;
   triggerClassName: string;
   messages: Message[];
   isLoading: boolean;
   loadingStatus: string;
   onCopy: (content: string) => void;
   onRetryWithWebSearch?: (messageId: string, userQuery: string) => void;
-  onConfirmWebSearchPrompt?: (approved: boolean) => void;
-  onConfirmThinkingPrompt?: (approved: boolean) => void;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -79,10 +65,6 @@ function ArenaPanel({
           value={model}
           onValueChange={onModelChange}
           modelStorageKey={modelStorageKey}
-          thinkingEnabled={thinkingEnabled}
-          onThinkingChange={onThinkingChange}
-          webSearchEnabled={webSearchEnabled}
-          onWebSearchChange={onWebSearchChange}
           triggerClassName={triggerClassName}
           enablePickerShortcut={modelStorageKey === "arena-a"}
         />
@@ -99,8 +81,6 @@ function ArenaPanel({
           pdfTitle="Arena Response"
           endRef={endRef}
           onRetryWithWebSearch={onRetryWithWebSearch}
-          onConfirmWebSearchPrompt={onConfirmWebSearchPrompt}
-          onConfirmThinkingPrompt={onConfirmThinkingPrompt}
         />
       </ChatThreadViewport>
     </div>
@@ -115,10 +95,6 @@ export default function ArenaInterface({
   className?: string;
 }) {
   const { t, locale } = useTranslation();
-  const { webSearchEnabled: webSearchOn, setWebSearchEnabled: setWebSearchOn } =
-    useWebSearchMode();
-  const leftThinking = useThinkingMode("aibot_arena_a_thinking_enabled");
-  const rightThinking = useThinkingMode("aibot_arena_b_thinking_enabled");
   // Shared conversation ID for both panels to keep history unified
   const [arenaConversationId] = useState(() => initialConversationId || v4());
 
@@ -129,9 +105,6 @@ export default function ArenaInterface({
     conversationId: arenaConversationId,
     executionType: ExecutionType.ARENA,
     viewMode: "side-by-side",
-    webSearchEnabled: webSearchOn,
-    onWebSearchChange: setWebSearchOn,
-    onThinkingChange: leftThinking.setThinkingEnabled,
   });
   const rightChat = useChatSession({
     storageKey: "arena-b",
@@ -139,9 +112,6 @@ export default function ArenaInterface({
     conversationId: arenaConversationId,
     executionType: ExecutionType.ARENA,
     viewMode: "side-by-side",
-    webSearchEnabled: webSearchOn,
-    onWebSearchChange: setWebSearchOn,
-    onThinkingChange: rightThinking.setThinkingEnabled,
   });
 
   // --- Shared Input State ---
@@ -152,28 +122,17 @@ export default function ArenaInterface({
   const isEmptyArena =
     leftChat.messages.length === 0 && rightChat.messages.length === 0;
 
-  const leftSearchingWeb =
-    webSearchOn &&
-    leftChat.isLoading &&
-    leftChat.messages.length > 0 &&
-    leftChat.messages[leftChat.messages.length - 1]?.role === Role.User;
-  const rightSearchingWeb =
-    webSearchOn &&
-    rightChat.isLoading &&
-    rightChat.messages.length > 0 &&
-    rightChat.messages[rightChat.messages.length - 1]?.role === Role.User;
-
   const leftLoadingStatus = useRotatingChatStatus(
     leftChat.isLoading,
-    leftThinking.thinkingEnabled,
+    leftChat.isLoading && leftChat.turnPhase === "thinking",
     t,
-    leftSearchingWeb,
+    leftChat.isLoading && leftChat.turnPhase === "searching",
   );
   const rightLoadingStatus = useRotatingChatStatus(
     rightChat.isLoading,
-    rightThinking.thinkingEnabled,
+    rightChat.isLoading && rightChat.turnPhase === "thinking",
     t,
-    rightSearchingWeb,
+    rightChat.isLoading && rightChat.turnPhase === "searching",
   );
 
   const { isListening, onSpeechToggle } = useChatComposerSpeech(
@@ -210,35 +169,15 @@ export default function ArenaInterface({
     setAttachments([]); // Clear immediately
 
     void Promise.all([
-      leftChat.handleSend(
-        currentQuery,
-        currentAttachments,
-        undefined,
-        leftThinking.thinkingEnabled,
-      ),
-      rightChat.handleSend(
-        currentQuery,
-        currentAttachments,
-        undefined,
-        rightThinking.thinkingEnabled,
-      ),
+      leftChat.handleSend(currentQuery, currentAttachments),
+      rightChat.handleSend(currentQuery, currentAttachments),
     ]);
   };
 
   const promptQueue = usePromptQueue(isLoadingEither, async (item) => {
     await Promise.all([
-      leftChat.handleSend(
-        item.prompt,
-        item.attachments,
-        undefined,
-        leftThinking.thinkingEnabled,
-      ),
-      rightChat.handleSend(
-        item.prompt,
-        item.attachments,
-        undefined,
-        rightThinking.thinkingEnabled,
-      ),
+      leftChat.handleSend(item.prompt, item.attachments),
+      rightChat.handleSend(item.prompt, item.attachments),
     ]);
   });
 
@@ -257,14 +196,14 @@ export default function ArenaInterface({
         item.prompt,
         item.attachments,
         undefined,
-        leftThinking.thinkingEnabled,
+        false,
         true,
       ),
       rightChat.handleSend(
         item.prompt,
         item.attachments,
         undefined,
-        rightThinking.thinkingEnabled,
+        false,
         true,
       ),
     ]);
@@ -272,18 +211,16 @@ export default function ArenaInterface({
 
   const handleLeftRetryWithWebSearch = useCallback(
     async (messageId: string, userQuery: string) => {
-      setWebSearchOn(true);
       await leftChat.retryWithWebSearch(messageId, userQuery);
     },
-    [setWebSearchOn, leftChat],
+    [leftChat],
   );
 
   const handleRightRetryWithWebSearch = useCallback(
     async (messageId: string, userQuery: string) => {
-      setWebSearchOn(true);
       await rightChat.retryWithWebSearch(messageId, userQuery);
     },
-    [setWebSearchOn, rightChat],
+    [rightChat],
   );
 
   const handleSendDraftNow = (
@@ -291,20 +228,8 @@ export default function ArenaInterface({
     draftAttachments: ChatAttachment[],
   ) => {
     void Promise.all([
-      leftChat.handleSend(
-        prompt,
-        draftAttachments,
-        undefined,
-        leftThinking.thinkingEnabled,
-        true,
-      ),
-      rightChat.handleSend(
-        prompt,
-        draftAttachments,
-        undefined,
-        rightThinking.thinkingEnabled,
-        true,
-      ),
+      leftChat.handleSend(prompt, draftAttachments, undefined, false, true),
+      rightChat.handleSend(prompt, draftAttachments, undefined, false, true),
     ]);
   };
 
@@ -337,8 +262,6 @@ export default function ArenaInterface({
       setAttachments={setAttachments}
       isListening={isListening}
       onSpeechToggle={onSpeechToggle}
-      webSearchEnabled={webSearchOn}
-      onWebSearchChange={setWebSearchOn}
       textareaRef={textareaRef}
       showModelSelector={false}
       placeholder={
@@ -381,10 +304,6 @@ export default function ArenaInterface({
                 value={leftChat.model}
                 onValueChange={leftChat.setModel}
                 modelStorageKey="arena-a"
-                thinkingEnabled={leftThinking.thinkingEnabled}
-                onThinkingChange={leftThinking.setThinkingEnabled}
-                webSearchEnabled={webSearchOn}
-                onWebSearchChange={setWebSearchOn}
                 triggerClassName={arenaModelTriggerClass}
                 enablePickerShortcut
               />
@@ -392,10 +311,6 @@ export default function ArenaInterface({
                 value={rightChat.model}
                 onValueChange={rightChat.setModel}
                 modelStorageKey="arena-b"
-                thinkingEnabled={rightThinking.thinkingEnabled}
-                onThinkingChange={rightThinking.setThinkingEnabled}
-                webSearchEnabled={webSearchOn}
-                onWebSearchChange={setWebSearchOn}
                 triggerClassName={arenaModelTriggerClass}
               />
             </div>
@@ -423,35 +338,23 @@ export default function ArenaInterface({
           model={leftChat.model}
           onModelChange={leftChat.setModel}
           modelStorageKey="arena-a"
-          thinkingEnabled={leftThinking.thinkingEnabled}
-          onThinkingChange={leftThinking.setThinkingEnabled}
-          webSearchEnabled={webSearchOn}
-          onWebSearchChange={setWebSearchOn}
           triggerClassName={arenaModelTriggerClass}
           messages={leftChat.messages}
           isLoading={leftChat.isLoading}
           loadingStatus={leftLoadingStatus}
           onCopy={handleCopy}
           onRetryWithWebSearch={handleLeftRetryWithWebSearch}
-          onConfirmWebSearchPrompt={leftChat.confirmWebSearchPrompt}
-          onConfirmThinkingPrompt={leftChat.confirmThinkingPrompt}
         />
         <ArenaPanel
           model={rightChat.model}
           onModelChange={rightChat.setModel}
           modelStorageKey="arena-b"
-          thinkingEnabled={rightThinking.thinkingEnabled}
-          onThinkingChange={rightThinking.setThinkingEnabled}
-          webSearchEnabled={webSearchOn}
-          onWebSearchChange={setWebSearchOn}
           triggerClassName={arenaModelTriggerClass}
           messages={rightChat.messages}
           isLoading={rightChat.isLoading}
           loadingStatus={rightLoadingStatus}
           onCopy={handleCopy}
           onRetryWithWebSearch={handleRightRetryWithWebSearch}
-          onConfirmWebSearchPrompt={rightChat.confirmWebSearchPrompt}
-          onConfirmThinkingPrompt={rightChat.confirmThinkingPrompt}
         />
       </div>
 

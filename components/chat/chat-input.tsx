@@ -54,10 +54,6 @@ interface ChatInputProps {
   setAttachments: React.Dispatch<React.SetStateAction<ChatAttachment[]>>;
   isListening?: boolean;
   onSpeechToggle?: () => void;
-  isThinking?: boolean;
-  onThinkingChange?: (enabled: boolean) => void;
-  webSearchEnabled?: boolean;
-  onWebSearchChange?: (enabled: boolean) => void;
   model?: string;
   onModelChange?: (model: string) => void;
   modelStorageKey?: string;
@@ -89,10 +85,6 @@ export function ChatInput({
   setAttachments,
   isListening = false,
   onSpeechToggle,
-  isThinking = false,
-  onThinkingChange,
-  webSearchEnabled = false,
-  onWebSearchChange,
   model,
   onModelChange,
   modelStorageKey,
@@ -398,10 +390,6 @@ export function ChatInput({
                     model={model!}
                     onModelChange={onModelChange!}
                     modelStorageKey={modelStorageKey}
-                    isThinking={isThinking}
-                    onThinkingChange={onThinkingChange}
-                    webSearchEnabled={webSearchEnabled}
-                    onWebSearchChange={onWebSearchChange}
                     showModelSelector={showModelSelector}
                   />
                 )}
@@ -419,10 +407,6 @@ export function ChatInput({
                     model={model!}
                     onModelChange={onModelChange!}
                     modelStorageKey={modelStorageKey}
-                    isThinking={isThinking}
-                    onThinkingChange={onThinkingChange}
-                    webSearchEnabled={webSearchEnabled}
-                    onWebSearchChange={onWebSearchChange}
                     showModelSelector={showModelSelector}
                   />
                 )}

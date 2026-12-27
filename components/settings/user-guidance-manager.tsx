@@ -105,6 +105,9 @@ export function UserGuidanceManager() {
     const title = isRule
       ? t("general.guidance.rules")
       : t("general.guidance.memories");
+    const shortNoun = isRule ? "rule" : "memory";
+    const emptyText = isRule ? "No rules saved yet." : "No memories saved yet.";
+    const addLabel = isRule ? "Add rule" : "Add memory";
     const full = groupEntries.length >= MAX_USER_GUIDANCE_ENTRIES_PER_KIND;
 
     return (
@@ -184,8 +187,8 @@ export function UserGuidanceManager() {
             </div>
           ))}
           {groupEntries.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-border/60 px-3 py-4 text-center text-xs text-muted-foreground">
-              {t("general.guidance.empty", { title: title.toLowerCase() })}
+            <p className="rounded-xl border border-dashed border-border/60 px-3 py-4 text-center text-xs text-muted-foreground sm:rounded-lg">
+              {emptyText}
             </p>
           ) : null}
         </div>
@@ -206,7 +209,7 @@ export function UserGuidanceManager() {
                 [kind]: event.target.value,
               }))
             }
-            className="min-h-16 resize-y rounded-md border border-border/60 text-sm"
+            className="min-h-16 resize-y rounded-xl border border-border/60 text-sm sm:rounded-md"
           />
           <div className="flex justify-end">
             <Button
@@ -215,8 +218,10 @@ export function UserGuidanceManager() {
               variant="outline"
               disabled={full || drafts[kind].trim().length < 3}
               onClick={() => addEntry(kind)}
+              aria-label={`Add ${shortNoun}`}
+              className="h-9 w-full rounded-xl text-[12.5px] sm:h-8 sm:w-auto sm:rounded-md sm:text-[12px]"
             >
-              {t("general.guidance.add", { title: title.toLowerCase() })}
+              {addLabel}
             </Button>
           </div>
           {full ? (

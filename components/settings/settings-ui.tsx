@@ -11,12 +11,14 @@ import { cn } from "@/lib/utils";
 export function SettingsPageHeader({
   title,
   description,
+  className,
 }: {
   title: string;
   description?: string;
+  className?: string;
 }) {
   return (
-    <header className="mb-6 space-y-1">
+    <header className={cn("mb-5 space-y-1 sm:mb-6", className)}>
       <h3 className="text-[17px] font-semibold tracking-tight text-foreground">
         {title}
       </h3>
@@ -59,7 +61,7 @@ export function SettingsCard({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-xl border border-border/60 bg-card",
+        "overflow-hidden rounded-2xl border border-border/60 bg-card sm:rounded-xl",
         className,
       )}
     >
@@ -73,32 +75,49 @@ export function SettingsRow({
   description,
   icon,
   children,
+  stackOnMobile = false,
 }: {
   label: string;
   description?: string;
   icon?: ReactNode;
   children?: ReactNode;
+  stackOnMobile?: boolean;
 }) {
   return (
-    <div className="flex min-h-[52px] items-center justify-between gap-3 border-b border-border/40 px-3.5 py-3 last:border-b-0 sm:gap-4 sm:px-4">
+    <div
+      className={cn(
+        "flex min-h-[54px] border-b border-border/40 px-3.5 py-3.5 last:border-b-0 sm:min-h-[52px] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4 sm:py-3",
+        stackOnMobile
+          ? "flex-col items-stretch gap-3"
+          : "items-center justify-between gap-3",
+      )}
+    >
       <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:gap-3">
         {icon ? (
-          <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground">
+          <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted/65 text-muted-foreground sm:rounded-md">
             {icon}
           </div>
         ) : null}
         <div className="min-w-0 space-y-0.5">
-          <p className="text-[13px] font-medium leading-snug text-foreground">
+          <p className="text-[13.5px] font-medium leading-snug text-foreground sm:text-[13px]">
             {label}
           </p>
           {description ? (
-            <p className="text-[12px] leading-snug text-muted-foreground">
+            <p className="text-[12px] leading-relaxed text-muted-foreground sm:leading-snug">
               {description}
             </p>
           ) : null}
         </div>
       </div>
-      {children ? <div className="shrink-0">{children}</div> : null}
+      {children ? (
+        <div
+          className={cn(
+            stackOnMobile ? "w-full sm:w-auto sm:shrink-0" : "shrink-0",
+          )}
+        >
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 }

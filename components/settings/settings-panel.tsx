@@ -28,6 +28,8 @@ import {
   WarningCircle,
   Copy,
   MoonStars,
+  Sun,
+  Monitor,
   SpeakerHigh,
   Trash,
   Eye,
@@ -93,15 +95,41 @@ interface SectionItem {
     | "settings.section.apiKeys"
     | "settings.section.localLlm"
     | "settings.section.about";
+  mobileLabel: string;
   icon: React.ElementType;
 }
 
 const SECTIONS: SectionItem[] = [
-  { id: "general", labelKey: "settings.section.general", icon: User },
-  { id: "models", labelKey: "settings.section.models", icon: Cpu },
-  { id: "api-keys", labelKey: "settings.section.apiKeys", icon: Key },
-  { id: "local-llm", labelKey: "settings.section.localLlm", icon: HardDrives },
-  { id: "about", labelKey: "settings.section.about", icon: Info },
+  {
+    id: "general",
+    labelKey: "settings.section.general",
+    mobileLabel: "General",
+    icon: User,
+  },
+  {
+    id: "models",
+    labelKey: "settings.section.models",
+    mobileLabel: "Models",
+    icon: Cpu,
+  },
+  {
+    id: "api-keys",
+    labelKey: "settings.section.apiKeys",
+    mobileLabel: "Keys",
+    icon: Key,
+  },
+  {
+    id: "local-llm",
+    labelKey: "settings.section.localLlm",
+    mobileLabel: "Local",
+    icon: HardDrives,
+  },
+  {
+    id: "about",
+    labelKey: "settings.section.about",
+    mobileLabel: "About",
+    icon: Info,
+  },
 ];
 
 const APP_VERSION = packageJson.version || "0.1.0";
@@ -173,7 +201,7 @@ export function SettingsPanel({
   variant = "modal",
 }: SettingsPanelProps) {
   const { t } = useTranslation();
-  const { theme, setTheme, resolvedTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const {
     apiKeys,
     setApiKey,
@@ -198,6 +226,8 @@ export function SettingsPanel({
   const [activeSection, setActiveSection] =
     useState<SettingsSection>(initialSection);
 
+  const contentScrollRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     setActiveSection(initialSection);
   }, [initialSection]);
@@ -205,6 +235,7 @@ export function SettingsPanel({
   const selectSection = useCallback(
     (section: SettingsSection) => {
       setActiveSection(section);
+      contentScrollRef.current?.scrollTo({ top: 0 });
       onSectionChange?.(section);
     },
     [onSectionChange],
@@ -376,6 +407,7 @@ export function SettingsPanel({
                 icon={<Globe className="size-4" weight="duotone" />}
                 label={t("general.language.title")}
                 description={t("general.language.desc")}
+                stackOnMobile
               >
                 <Select
                   value={locale}
@@ -386,7 +418,7 @@ export function SettingsPanel({
                     size="sm"
                     className={cn(
                       settingsControlClass,
-                      "h-9 min-w-[7.75rem] max-w-[10.5rem] justify-between rounded-lg px-2.5 text-[12px]",
+                      "h-10 w-full justify-between rounded-xl px-3 text-[13px] sm:h-9 sm:w-auto sm:min-w-[8.5rem] sm:max-w-[10.5rem] sm:rounded-lg sm:px-2.5 sm:text-[12px]",
                     )}
                   >
                     <SelectValue />
@@ -396,7 +428,7 @@ export function SettingsPanel({
                       <SelectItem
                         key={item.id}
                         value={item.id}
-                        className="text-[12px]"
+                        className="text-[13px] sm:text-[12px]"
                       >
                         {item.nativeLabel}
                       </SelectItem>
@@ -409,31 +441,56 @@ export function SettingsPanel({
                 icon={<MoonStars className="size-4" weight="duotone" />}
                 label={t("general.theme.title")}
                 description={t("general.theme.desc")}
+                stackOnMobile
               >
-                <Select value={themeValue} onValueChange={setTheme}>
-                  <SelectTrigger
-                    aria-label={t("general.theme.title")}
-                    size="sm"
-                    className={cn(
-                      settingsControlClass,
-                      "h-9 min-w-[7.75rem] max-w-[10.5rem] justify-between rounded-lg px-2.5 text-[12px]",
-                    )}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="end">
-                    <SelectItem value="system" className="text-[12px]">
-                      {t("general.theme.system")}
-                      {themeReady && resolvedTheme ? ` (${resolvedTheme})` : ""}
-                    </SelectItem>
-                    <SelectItem value="light" className="text-[12px]">
-                      {t("general.theme.light")}
-                    </SelectItem>
-                    <SelectItem value="dark" className="text-[12px]">
-                      {t("general.theme.dark")}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                <div
+                  role="radiogroup"
+                  aria-label={t("general.theme.title")}
+                  className="grid w-full grid-cols-3 rounded-xl border border-border/60 bg-muted/45 p-0.5 sm:inline-flex sm:w-auto sm:rounded-lg"
+                >
+                  {(
+                    [
+                      {
+                        id: "system",
+                        label: t("general.theme.system"),
+                        Icon: Monitor,
+                      },
+                      {
+                        id: "light",
+                        label: t("general.theme.light"),
+                        Icon: Sun,
+                      },
+                      {
+                        id: "dark",
+                        label: t("general.theme.dark"),
+                        Icon: MoonStars,
+                      },
+                    ] as const
+                  ).map(({ id, label, Icon }) => {
+                    const active = themeValue === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setTheme(id)}
+                        className={cn(
+                          "inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] px-2.5 text-[12px] font-medium transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring/40 sm:h-7 sm:rounded-md",
+                          active
+                            ? "bg-background text-foreground shadow-xs ring-1 ring-border/60 dark:bg-white/[0.12] dark:ring-white/[0.14]"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <Icon
+                          className="size-3.5 shrink-0"
+                          weight={active ? "fill" : "regular"}
+                        />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </SettingsRow>
             </SettingsCard>
 
@@ -488,6 +545,7 @@ export function SettingsPanel({
                   chats: sharedMemorySummary.conversationCount,
                   messages: sharedMemorySummary.messageCount,
                 })}
+                stackOnMobile
               >
                 <Button
                   type="button"
@@ -496,6 +554,7 @@ export function SettingsPanel({
                   onClick={() => setShowSharedMemory((current) => !current)}
                   disabled={sharedMemorySummary.conversationCount === 0}
                   aria-expanded={showSharedMemory}
+                  className="h-9 w-full rounded-xl text-[12.5px] sm:h-8 sm:w-auto sm:rounded-md sm:text-[12px]"
                 >
                   {showSharedMemory ? (
                     <EyeSlash className="size-3.5" />
@@ -535,6 +594,7 @@ export function SettingsPanel({
                 icon={<Trash className="size-4" weight="duotone" />}
                 label={t("general.memory.clearTitle")}
                 description={t("general.memory.clearDesc")}
+                stackOnMobile
               >
                 <Button
                   type="button"
@@ -542,6 +602,7 @@ export function SettingsPanel({
                   size="sm"
                   onClick={handleClearSharedMemory}
                   disabled={sharedMemorySummary.conversationCount === 0}
+                  className="h-9 w-full rounded-xl text-[12.5px] sm:h-8 sm:w-auto sm:rounded-md sm:text-[12px]"
                 >
                   {t("general.memory.clear")}
                 </Button>
@@ -604,11 +665,12 @@ export function SettingsPanel({
                   <SettingsRow
                     label={t("models.voice")}
                     description={t("models.voice.desc")}
+                    stackOnMobile
                   >
                     <ModelSelector
                       modelStorageKey={VOICE_MODEL_STORAGE_KEY}
                       triggerVariant="compact"
-                      triggerClassName="h-8 max-w-[11rem]"
+                      triggerClassName="h-10 w-full justify-between rounded-xl border border-border/60 bg-background px-3 sm:h-8 sm:w-auto sm:max-w-[12rem] sm:rounded-full sm:border-0 sm:bg-transparent sm:px-2.5"
                     />
                   </SettingsRow>
                 </SettingsCard>
@@ -724,7 +786,7 @@ export function SettingsPanel({
                       ) : null}
                     </div>
 
-                    <div className="flex flex-col gap-2 sm:flex-row">
+                    <div className="flex items-center gap-2">
                       <Input
                         type="password"
                         placeholder={provider.placeholder}
@@ -735,7 +797,7 @@ export function SettingsPanel({
                             e.target.value,
                           )
                         }
-                        className="h-9 flex-1 rounded-lg border-border/60 bg-background font-mono text-[12px]"
+                        className="h-10 min-w-0 flex-1 rounded-xl border-border/60 bg-background font-mono text-[12px] sm:h-9 sm:rounded-lg"
                       />
                       <Button
                         variant="outline"
@@ -750,11 +812,18 @@ export function SettingsPanel({
                           verifyingProvider === provider.id ||
                           !apiKeys[provider.id as keyof ApiKeys]
                         }
-                        className="h-9 rounded-lg px-4 text-[12px] font-medium"
+                        className="h-10 shrink-0 rounded-xl px-3.5 text-[12px] font-medium sm:h-9 sm:rounded-lg sm:px-4"
                       >
-                        {verifyingProvider === provider.id
-                          ? t("apiKeys.checking")
-                          : t("apiKeys.verify")}
+                        <span className="sm:hidden">
+                          {verifyingProvider === provider.id
+                            ? t("apiKeys.checking")
+                            : "Verify"}
+                        </span>
+                        <span className="hidden sm:inline">
+                          {verifyingProvider === provider.id
+                            ? t("apiKeys.checking")
+                            : t("apiKeys.verify")}
+                        </span>
                       </Button>
                     </div>
                   </div>
@@ -806,7 +875,7 @@ export function SettingsPanel({
                         : t("localLlm.status.unknown")}
                   </span>
                 </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex items-center gap-2">
                   <Input
                     type="text"
                     placeholder="http://localhost:11434"
@@ -815,18 +884,23 @@ export function SettingsPanel({
                       setOllamaUrl(e.target.value);
                       setOllamaStatus("unknown");
                     }}
-                    className="h-9 flex-1 rounded-lg border-border/60 bg-background font-mono text-[12px]"
+                    className="h-10 min-w-0 flex-1 rounded-xl border-border/60 bg-background font-mono text-[12px] sm:h-9 sm:rounded-lg"
                   />
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={handleAutoDetect}
                     disabled={isScanning}
-                    className="h-9 rounded-lg px-4 text-[12px] font-medium"
+                    className="h-10 shrink-0 rounded-xl px-3.5 text-[12px] font-medium sm:h-9 sm:rounded-lg sm:px-4"
                   >
-                    {isScanning
-                      ? t("localLlm.scanning")
-                      : t("localLlm.autoDetect")}
+                    <span className="sm:hidden">
+                      {isScanning ? t("localLlm.scanning") : "Scan"}
+                    </span>
+                    <span className="hidden sm:inline">
+                      {isScanning
+                        ? t("localLlm.scanning")
+                        : t("localLlm.autoDetect")}
+                    </span>
                   </Button>
                 </div>
                 <p className="text-[12px] leading-relaxed text-muted-foreground">
@@ -1148,11 +1222,11 @@ export function SettingsPanel({
         <div
           data-testid="settings-chrome-header"
           className={cn(
-            "flex items-center justify-between gap-3 px-4 pt-4 pb-3",
-            isModal ? "sm:px-3 sm:pt-5" : "sm:px-6 xl:px-4 xl:pt-6",
+            "flex items-center justify-between gap-3 px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-2.5",
+            isModal ? "sm:px-3 sm:pt-5 sm:pb-3" : "sm:px-6 xl:px-4 xl:pt-6",
           )}
         >
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <p className="text-[16px] font-semibold tracking-tight text-foreground sm:text-[11px] sm:font-semibold sm:uppercase sm:tracking-[0.16em] sm:text-muted-foreground">
             {t("settings.title")}
           </p>
           {/* Close belongs with Settings on narrow layouts — not the section chrome. */}
@@ -1164,7 +1238,7 @@ export function SettingsPanel({
         <nav
           aria-label={t("settings.title")}
           className={cn(
-            "no-scrollbar flex gap-1.5 overflow-x-auto overscroll-x-contain px-3 pb-3 [-webkit-overflow-scrolling:touch]",
+            "grid grid-cols-5 gap-1 px-2 pb-2.5",
             isModal ? "sm:hidden" : "xl:hidden",
           )}
         >
@@ -1175,22 +1249,25 @@ export function SettingsPanel({
                 key={section.id}
                 type="button"
                 aria-current={active ? "page" : undefined}
+                aria-label={t(section.labelKey)}
                 onClick={() => selectSection(section.id)}
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+                  "flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-medium leading-none transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
                   active
-                    ? "bg-background text-foreground shadow-xs ring-1 ring-border/70 dark:bg-white/[0.1] dark:ring-white/[0.14]"
+                    ? "bg-background text-foreground shadow-xs ring-1 ring-border/70 dark:bg-white/[0.11] dark:ring-white/[0.14]"
                     : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
                 )}
               >
                 <section.icon
                   className={cn(
-                    "size-3.5 shrink-0",
-                    active ? "text-foreground" : "text-muted-foreground/70",
+                    "size-[17px] shrink-0",
+                    active ? "text-foreground" : "text-muted-foreground/75",
                   )}
                   weight={active ? "fill" : "regular"}
                 />
-                <span>{t(section.labelKey)}</span>
+                <span className="max-w-full truncate">
+                  {section.mobileLabel}
+                </span>
               </button>
             );
           })}
@@ -1267,10 +1344,13 @@ export function SettingsPanel({
           {renderCloseButton()}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div
+          ref={contentScrollRef}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        >
           <div
             className={cn(
-              "mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 sm:py-6",
+              "mx-auto w-full max-w-2xl px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-6",
               variant === "page" && "xl:max-w-3xl xl:px-10 xl:py-10",
             )}
           >

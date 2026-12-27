@@ -70,16 +70,7 @@ export const COMMAND_PALETTE_ENTRIES: CommandPaletteEntry[] = [
     group: "actions",
     labelKey: "command.selectModel",
     shortcutKey: "/",
-    keywords: [
-      "model",
-      "models",
-      "switch model",
-      "change model",
-      "thinking",
-      "reasoning",
-      "web search",
-      "search web",
-    ],
+    keywords: ["model", "models", "switch model", "change model"],
   },
   {
     id: "toggle-sidebar",

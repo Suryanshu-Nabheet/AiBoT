@@ -28,8 +28,10 @@ import {
 } from "@/lib/chat/conversation-store";
 import { buildMemoryHarness } from "@/lib/chat/memory-harness";
 import { isSharedChatMemoryEnabled } from "@/lib/chat/shared-chat-memory";
-import { thinkingPlanRequestsResearch } from "@/lib/chat/research-plan";
-import { getThinkingNeed } from "@/lib/chat/thinking-intent";
+import {
+  routeTurnCapabilities,
+  shouldRunSilentPlanResearch,
+} from "@/lib/chat/autonomous-router";
 import {
   loadConversationMessages,
   resolveConversationPersistId,
@@ -160,15 +162,14 @@ async function readSummaryStream(
   return output.trim().slice(0, 8_000);
 }
 
+export type ChatTurnPhase = "idle" | "searching" | "thinking" | "generating";
+
 export interface UseChatSessionOptions {
   conversationId?: string;
   storageKey?: string;
   sessionId?: string; // Persistence key for conversationId
   executionType?: ExecutionType;
   viewMode?: "direct" | "side-by-side";
-  webSearchEnabled?: boolean;
-  onWebSearchChange?: (enabled: boolean) => void;
-  onThinkingChange?: (enabled: boolean) => void;
 }
 
 export function useChatSession({
@@ -177,9 +178,6 @@ export function useChatSession({
   sessionId,
   executionType,
   viewMode,
-  webSearchEnabled = false,
-  onWebSearchChange,
-  onThinkingChange,
 }: UseChatSessionOptions = {}) {
   // --- State ---
   const { modelId: persistedModelId, setModelId } = useModel({
@@ -192,6 +190,7 @@ export function useChatSession({
   const [messages, setMessages] = useState<Message[]>([]);
   const [showWelcome, setShowWelcome] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [turnPhase, setTurnPhase] = useState<ChatTurnPhase>("idle");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const { apiKeys, ollamaUrl, desktopNotifications, completionSound, locale } =
     useSettings();
@@ -265,23 +264,6 @@ export function useChatSession({
   const messagesRef = useRef(messages);
   const persistedMessagesRef = useRef(messages);
   const streamPersistTickRef = useRef(0);
-  const webSearchDecisionResolverRef = useRef<
-    ((approved: boolean, discardPrompt?: boolean) => void) | null
-  >(null);
-  const thinkingDecisionResolverRef = useRef<
-    ((approved: boolean, discardPrompt?: boolean) => void) | null
-  >(null);
-
-  const confirmThinkingPrompt = useCallback((approved: boolean) => {
-    thinkingDecisionResolverRef.current?.(approved);
-  }, []);
-
-  const confirmWebSearchPrompt = useCallback((approved: boolean) => {
-    if (webSearchDecisionResolverRef.current) {
-      webSearchDecisionResolverRef.current(approved);
-      webSearchDecisionResolverRef.current = null;
-    }
-  }, []);
 
   const conversationPersistId = getConversationPersistId(conversationId, {
     sessionId,
@@ -306,8 +288,6 @@ export function useChatSession({
 
   useEffect(() => {
     return () => {
-      webSearchDecisionResolverRef.current?.(false, true);
-      thinkingDecisionResolverRef.current?.(false, true);
       abortControllerRef.current?.abort();
       if (conversationPersistId && messagesRef.current.length > 0) {
         flushPersistConversationSnapshot(
@@ -386,7 +366,6 @@ export function useChatSession({
                 ...(options?.webSearchTrace
                   ? { webSearchTrace: options.webSearchTrace }
                   : {}),
-                webSearchPrompt: undefined,
               }
             : m,
         ),
@@ -691,15 +670,16 @@ export function useChatSession({
     )
       return;
 
-    webSearchDecisionResolverRef.current?.(false, true);
-    thinkingDecisionResolverRef.current?.(false, true);
     abortControllerRef.current?.abort();
     const requestId = ++requestSequenceRef.current;
     const requestController = new AbortController();
     abortControllerRef.current = requestController;
     const isCurrentRequest = () => requestSequenceRef.current === requestId;
     const finishRequest = () => {
-      if (isCurrentRequest()) setIsLoading(false);
+      if (isCurrentRequest()) {
+        setIsLoading(false);
+        setTurnPhase("idle");
+      }
     };
 
     let thinkingRequested = !!isThinking;
@@ -906,109 +886,61 @@ export function useChatSession({
     const newAssistantMessageId = () =>
       `ai-${sessionId ?? "chat"}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-    const awaitThinkingApproval = (
-      messageId: string,
-      reason: string,
-    ): Promise<boolean> => {
-      setMessages((prev) =>
-        prev.some((message) => message.id === messageId)
-          ? prev.map((message) =>
-              message.id === messageId
-                ? { ...message, thinkingPrompt: { active: true, reason } }
-                : message,
-            )
-          : [
-              ...prev,
-              {
-                id: messageId,
-                role: Role.Assistant,
-                content: "",
-                thinkingPrompt: { active: true, reason },
-              },
-            ],
-      );
+    const isOllama = model.startsWith("ollama/");
+    const routingDecision = routeTurnCapabilities({
+      query: currentQuery,
+      recentUserMessages: searchRecentUserMessages,
+      conversationHistory: searchConversationHistory,
+      hasAttachments: currentAttachments.length > 0,
+      isRetry: sendOptions?.isRetry,
+      forceWebSearch: sendOptions?.forceWebSearch,
+    });
 
-      return new Promise<boolean>((resolve) => {
-        const settle = (approved: boolean, discardPrompt = false) => {
-          if (thinkingDecisionResolverRef.current === settle) {
-            thinkingDecisionResolverRef.current = null;
-          }
-          setMessages((prev) =>
-            discardPrompt
-              ? prev.filter((message) => message.id !== messageId)
-              : prev.map((message) =>
-                  message.id === messageId
-                    ? { ...message, thinkingPrompt: undefined }
-                    : message,
-                ),
-          );
-          resolve(approved);
-        };
-        thinkingDecisionResolverRef.current = settle;
-      });
-    };
+    thinkingRequested = Boolean(isThinking || routingDecision.shouldThink);
+    thinkingRequestedRef.current = thinkingRequested;
 
     let webSearchTrace: WebSearchTrace | undefined;
     const recentUserMessages = searchRecentUserMessages;
 
     let activeWebSearch = Boolean(
-      sendOptions?.forceWebSearch || (sendOptions?.isRetry && webSearchEnabled),
+      sendOptions?.forceWebSearch || routingDecision.shouldSearch,
     );
-    let promptApproved = false;
-    let searchApprovalPending = false;
     let pendingAssistantId: string | null = null;
 
-    const awaitWebSearchApproval = (
-      messageId: string,
-      searchTopic: string,
-    ): Promise<boolean> => {
-      setMessages((prev) => {
-        const prompt = {
-          active: true,
-          query: searchTopic,
-        };
-        return prev.some((message) => message.id === messageId)
-          ? prev.map((message) =>
-              message.id === messageId
-                ? { ...message, webSearchPrompt: prompt }
-                : message,
-            )
-          : [
-              ...prev,
-              {
-                id: messageId,
-                role: Role.Assistant,
-                content: "",
-                webSearchPrompt: prompt,
-              },
-            ];
-      });
-
-      return new Promise<boolean>((resolve) => {
-        const settle = (approved: boolean, discardPrompt = false) => {
-          if (webSearchDecisionResolverRef.current === settle) {
-            webSearchDecisionResolverRef.current = null;
-          }
-          setMessages((prev) =>
-            discardPrompt
-              ? prev.filter(
-                  (message) =>
-                    message.id !== messageId ||
-                    Boolean(message.content.trim()) ||
-                    Boolean(message.thinkingText?.trim()) ||
-                    Boolean(message.webSearchTrace),
-                )
-              : prev.map((message) =>
-                  message.id === messageId
-                    ? { ...message, webSearchPrompt: undefined }
-                    : message,
-                ),
-          );
-          resolve(approved);
-        };
-        webSearchDecisionResolverRef.current = settle;
-      });
+    const ensurePendingAssistantMessage = (
+      patch: Partial<Message> = {},
+    ): string => {
+      if (pendingAssistantId) {
+        setMessages((prev) =>
+          prev.map((message) =>
+            message.id === pendingAssistantId
+              ? { ...message, ...patch }
+              : message,
+          ),
+        );
+        return pendingAssistantId;
+      }
+      const createdId = newAssistantMessageId();
+      pendingAssistantId = createdId;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: createdId,
+          role: Role.Assistant,
+          content: "",
+          ...patch,
+        },
+      ]);
+      return createdId;
     };
+
+    setTurnPhase(
+      activeWebSearch && (!thinkingRequested || isOllama)
+        ? "searching"
+        : thinkingRequested
+          ? "thinking"
+          : "generating",
+    );
 
     const appendSearchContext = (contextBlock: string) => {
       if (!contextBlock.trim()) return;
@@ -1037,34 +969,21 @@ export function useChatSession({
       assistantId: string,
       plan: string,
     ): Promise<string | null> => {
-      // The plan may discover that current evidence is needed even when the
-      // original wording did not trigger the conservative request classifier.
-      // Use it only to decide whether to search; the server derives the query
-      // from the original user request and removes answer-format instructions.
-      if (!activeWebSearch && thinkingPlanRequestsResearch(plan, userQuery)) {
+      // If the thinking plan discovers that live evidence is needed even when
+      // the initial router skipped search, gather it silently without pausing.
+      if (
+        !activeWebSearch &&
+        shouldRunSilentPlanResearch(plan, userQuery, Boolean(webSearchTrace))
+      ) {
         activeWebSearch = true;
-        searchApprovalPending = !webSearchEnabled;
       }
-      if (!activeWebSearch) return null;
-
-      if (searchApprovalPending) {
-        const plannedQueries = planWebSearchQueries(
-          userQuery,
-          searchConversationHistory,
-        );
-        const approved = await awaitWebSearchApproval(
-          assistantId,
-          plannedQueries[0] ?? userQuery,
-        );
-        searchApprovalPending = false;
-        if (!approved) {
-          activeWebSearch = false;
-          return "Web search is off, so I’ll answer using the context available here.";
-        }
-        onWebSearchChange?.(true);
+      if (
+        !activeWebSearch ||
+        webSearchTrace ||
+        requestController.signal.aborted
+      ) {
+        return null;
       }
-
-      if (!activeWebSearch || requestController.signal.aborted) return null;
 
       const planned = evaluateWebSearchIntent(userQuery, {
         recentUserMessages,
@@ -1079,13 +998,12 @@ export function useChatSession({
         return "I couldn’t form a useful search query, so I’ll avoid irrelevant sources.";
       }
 
+      setTurnPhase("searching");
       const displayQuery = queries[0] ?? userQuery;
       webSearchTrace = buildRunningWebSearchTrace(displayQuery);
       setMessages((prev) =>
         prev.map((message) =>
-          message.id === assistantId
-            ? { ...message, webSearchTrace, webSearchPrompt: undefined }
-            : message,
+          message.id === assistantId ? { ...message, webSearchTrace } : message,
         ),
       );
 
@@ -1108,6 +1026,7 @@ export function useChatSession({
                 : message,
             ),
           );
+          setTurnPhase("thinking");
           return "I couldn’t form a focused search from the request, so I’ll answer without web evidence.";
         }
         webSearchTrace = result.trace;
@@ -1126,6 +1045,7 @@ export function useChatSession({
           (count, batch) => count + batch.results.length,
           0,
         );
+        setTurnPhase("thinking");
         if (result.trace.status === "error") {
           return "The web search failed, so I’ll be clear that current evidence is unavailable.";
         }
@@ -1161,89 +1081,31 @@ export function useChatSession({
         appendSearchContext(
           `[WEB SEARCH FAILED — ${errorMessage}. Do not fabricate current facts or imply that sources were found. Be transparent about the search failure.]`,
         );
+        setTurnPhase("thinking");
         return "The web search failed, so I’ll be clear about the missing evidence.";
       }
     };
 
-    if (!thinkingRequested && Boolean(currentQuery) && !sendOptions?.isRetry) {
-      const thinkingReason = getThinkingNeed(currentQuery);
-      if (thinkingReason) {
-        const promptId = newAssistantMessageId();
-        pendingAssistantId = promptId;
-        const approved = await awaitThinkingApproval(promptId, thinkingReason);
-        if (!isCurrentRequest()) return;
-        if (requestController.signal.aborted) {
-          finishRequest();
-          return;
-        }
-        if (approved) {
-          thinkingRequested = true;
-          thinkingRequestedRef.current = true;
-          requestStartedAtRef.current = Date.now();
-          onThinkingChange?.(true);
-        }
-      }
-    }
-
-    if (!activeWebSearch && Boolean(currentQuery) && !sendOptions?.isRetry) {
-      const searchIntent = evaluateWebSearchIntent(currentQuery, {
-        recentUserMessages,
-        conversationHistory: searchConversationHistory,
-      });
-
-      if (searchIntent.shouldSearch && webSearchEnabled) {
-        activeWebSearch = true;
-      } else if (searchIntent.shouldSearch && thinkingRequested) {
-        // Let Thinking identify the research focus first, then ask and search.
-        activeWebSearch = true;
-        searchApprovalPending = true;
-      } else if (searchIntent.shouldSearch) {
-        const promptId = newAssistantMessageId();
-        pendingAssistantId = promptId;
-        const searchTopic = searchIntent.queries[0] ?? currentQuery;
-        promptApproved = await awaitWebSearchApproval(promptId, searchTopic);
-
-        if (!isCurrentRequest()) return;
-        if (requestController.signal.aborted) {
-          finishRequest();
-          return;
-        }
-
-        if (promptApproved) {
-          activeWebSearch = true;
-          onWebSearchChange?.(true);
-        }
-
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === promptId ? { ...m, webSearchPrompt: undefined } : m,
-          ),
-        );
-      }
-    }
-
-    if (activeWebSearch && Boolean(currentQuery) && !thinkingRequested) {
+    if (
+      activeWebSearch &&
+      Boolean(currentQuery) &&
+      (!thinkingRequested || isOllama)
+    ) {
       try {
-        const forceWebSearch = Boolean(
-          sendOptions?.forceWebSearch || promptApproved,
-        );
-        const intent = evaluateWebSearchIntent(currentQuery, {
-          recentUserMessages,
-          conversationHistory: searchConversationHistory,
-          force: forceWebSearch,
-        });
+        const forceWebSearch = Boolean(sendOptions?.forceWebSearch);
+        const plannedQueries =
+          routingDecision.searchQueries.length > 0
+            ? routingDecision.searchQueries
+            : evaluateWebSearchIntent(currentQuery, {
+                recentUserMessages,
+                conversationHistory: searchConversationHistory,
+                force: forceWebSearch,
+              }).queries;
 
-        if (intent.shouldSearch) {
-          const displayQuery = intent.queries[0] ?? currentQuery;
+        if (plannedQueries.length > 0 || forceWebSearch) {
+          const displayQuery = plannedQueries[0] ?? currentQuery;
           webSearchTrace = buildRunningWebSearchTrace(displayQuery);
-
-          if (pendingAssistantId) {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === pendingAssistantId ? { ...m, webSearchTrace } : m,
-              ),
-            );
-          }
+          ensurePendingAssistantMessage({ webSearchTrace });
 
           const searchResult = await runWebSearchForTurn(currentQuery, {
             signal: requestController.signal,
@@ -1251,7 +1113,7 @@ export function useChatSession({
             recentUserMessages,
             conversationHistory: searchConversationHistory,
             queriesOverride:
-              intent.queries.length > 0 ? intent.queries : undefined,
+              plannedQueries.length > 0 ? plannedQueries : undefined,
             force: forceWebSearch,
           });
 
@@ -1306,6 +1168,7 @@ export function useChatSession({
           `[WEB SEARCH FAILED — ${message}. Do not fabricate current facts or imply that sources were found. Be transparent about the search failure.]`,
         );
       }
+      setTurnPhase(thinkingRequested ? "thinking" : "generating");
     }
 
     if (
@@ -1518,6 +1381,7 @@ export function useChatSession({
         isOllama ? 8_000 : 10_000,
       );
       const res2 = await requestStage("final", stage2Prior);
+      setTurnPhase("generating");
       if (!res2.ok) {
         if (!isCurrentRequest()) return;
         const fallback = reconcileTwoStageThinking(finalThinkingNotes, "", {
@@ -1574,7 +1438,6 @@ export function useChatSession({
     };
 
     try {
-      const isOllama = model.startsWith("ollama/");
       const historyForModel = mapMessagesForModelHistory(messages, {
         query: currentQuery,
         maxTextChars: isOllama ? 8_000 : 20_000,
@@ -1652,7 +1515,6 @@ export function useChatSession({
                       ...m,
                       isThinkingRequested: true,
                       webSearchTrace,
-                      webSearchPrompt: undefined,
                     }
                   : m,
               );
@@ -1983,8 +1845,6 @@ export function useChatSession({
 
   const stopHelpers = {
     stop: () => {
-      webSearchDecisionResolverRef.current?.(false, true);
-      thinkingDecisionResolverRef.current?.(false, true);
       abortControllerRef.current?.abort();
     },
   };
@@ -2041,12 +1901,11 @@ export function useChatSession({
     setMessages,
     showWelcome,
     isLoading,
+    turnPhase,
     attachments,
     setAttachments,
     handleSend,
     retryWithWebSearch,
-    confirmWebSearchPrompt,
-    confirmThinkingPrompt,
     stopHelpers,
     conversationId,
   };
