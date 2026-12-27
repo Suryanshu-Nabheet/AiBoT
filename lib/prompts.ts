@@ -100,8 +100,9 @@ export function buildChatSystemPrompt(options: {
         );
       }
       if (options.hasSearchContext) {
+        const today = new Date().toISOString().slice(0, 10);
         guidelines.push(
-          "Base factual claims on the attached web sources and cite their URLs.",
+          `Today is ${today}. Base current or factual claims on the attached web sources, prefer the most recent dates, and cite their URLs.`,
         );
       }
       parts.push(guidelines.join(" "));

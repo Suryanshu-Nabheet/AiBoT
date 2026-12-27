@@ -376,6 +376,71 @@ test.describe("Autonomous web research", () => {
     );
   });
 
+  test("auto-searches and thinks for 'news of ai' and resolves stale follow-ups to the topic", async ({
+    page,
+  }) => {
+    const searchPayloads: { query?: string; recentUserMessages?: string[] }[] =
+      [];
+    await page.route("**/api/web-search", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      const body = route.request().postDataJSON() as {
+        query?: string;
+        recentUserMessages?: string[];
+      };
+      searchPayloads.push(body);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          batches: [
+            {
+              query: "news of ai 2026",
+              results: [
+                {
+                  title: "Latest AI News Today",
+                  href: "https://example.com/ai-news-2026",
+                  domain: "example.com",
+                  brand: "generic",
+                  snippet: "Dec 27, 2026 — Major AI updates announced today.",
+                },
+              ],
+            },
+          ],
+        }),
+      });
+    });
+
+    await mockThinkingChatStream(page, {
+      notes: "I will summarize the latest AI news using the fresh sources.",
+      answer:
+        "Here is the latest AI news ([Latest AI News Today](https://example.com/ai-news-2026)).",
+    });
+
+    await page.goto("/");
+    await page.getByPlaceholder(/message aibot/i).fill("news of ai");
+    await page.getByRole("button", { name: /send message/i }).click();
+
+    await expect(page.getByText(/here is the latest ai news/i)).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(searchPayloads.length).toBe(1);
+    expect(searchPayloads[0]?.query).toBe("news of ai");
+
+    await page
+      .getByPlaceholder(/send follow-up/i)
+      .fill("these are very very old news do web search");
+    await page.getByRole("button", { name: /send message/i }).click();
+
+    await expect(page.getByText(/here is the latest ai news/i)).toHaveCount(2, {
+      timeout: 15_000,
+    });
+    expect(searchPayloads.length).toBe(2);
+    expect(searchPayloads[1]?.recentUserMessages).toContain("news of ai");
+  });
+
   test("executes an explicit web search request immediately with zero approval prompt", async ({
     page,
   }) => {

@@ -131,9 +131,13 @@ const PURE_SEARCH_COMMAND_REGEX =
 const META_SEARCH_DIRECTIVE_REGEX =
   /^\s*(?:please\s+)?(?:can\s+you\s+)?(?:do\s+|run\s+|perform\s+|make\s+)?(?:a\s+)?(?:web\s*search|google|search(?:\s+the\s+)?(?:web|online|internet)?|look\s+(?:it\s+)?up(?:\s+online)?|check\s+online|find\s+out|verify\s+(?:this|online)|search\s+for\s+(?:it|this|more))\s*(?:to\s+(?:get|find|see|learn)|for|about|on)?\s*(?:the\s+)?(?:more\s+|latest\s+|recent\s+|up-to-date\s+)?(?:context|info|information|details|updates?|data|facts?)?\s*[!.?]*$/i;
 
-/** Strong real-time, freshness, and temporal keywords. */
+/** Strong real-time, freshness, news, and temporal keywords. */
 const FRESHNESS_KEYWORDS_REGEX =
-  /\b(today'?s?|yesterday|tomorrow|this\s+(week|month|year)|latest|recent|currently|current|now|newest|breaking\s+news|just\s+announced|released?|roadmap|schedule\s+for|in\s+theaters|box\s*office|202[4-9]|2030)\b/i;
+  /\b(today'?s?|tonight|yesterday|tomorrow|this\s+(?:week|month|year)|last\s+(?:week|month|year|night)|latest|recent(?:ly)?|lately|currently|current|right\s+now|nowadays|as\s+of\s+now|now|newest|fresh|live|up[- ]to[- ]date|breaking|news|headlines?|updates?|developments?|announcements?|events?|happening|trending|just\s+announced|released?|launched?|roadmap|changelog|patch\s+notes?|pricing|benchmarks?|leaderboard|schedule\s+for|in\s+theaters|box\s*office|202[4-9]|203\d)\b/i;
+
+/** Follow-up critique/refresh directives pointing back to the previous turn's topic. */
+const STALE_FEEDBACK_REGEX =
+  /\b(?:(?:these|those|this|that|it)(?:\s+(?:is|are|'s|'re))?\s+(?:(?:very|too|really|so|way|pretty|super)\s+)*(?:old|outdated|stale|wrong|incorrect|inaccurate|not\s+(?:recent|current|latest|fresh|new|up[- ]to[- ]date))|old\s+(?:news|info|information|data|results?|sources?)|outdated\s+(?:news|info|information|data|results?|sources?)|stale\s+(?:news|info|information|data|results?)|check\s+again|search\s+again|try\s+again|verify\s+again|re[- ]?check|refresh(?:\s+(?:this|that|it|the\s+news|results?))?|fact[- ]?check(?:\s+(?:this|that|it))?|(?:fetch|get|show|give)(?:\s+me)?\s+(?:the\s+)?(?:latest|newer|fresh|updated|current)\s+(?:news|info|information|ones?|results?|updates?))\b/i;
 
 /** Live, dynamic, or market data indicators. */
 const REALTIME_DATA_REGEX =
@@ -141,7 +145,7 @@ const REALTIME_DATA_REGEX =
 
 /** Rapidly-evolving tech models, frameworks, and products that frequently change. */
 const FAST_MOVING_ENTITIES_REGEX =
-  /\b(deepseek|sora|gpt-4o|claude\s*3\.[57]|gemma\s*4|gemini\s*2|llama\s*3\.[123]|next\.?js\s*15|react\s*19|tailwind\s*v?4|blackwell|nemotron)\b/i;
+  /\b(deepseek|sora|grok|gpt[- ]?[456](?:\.\d+)?o?|claude(?:\s*[34](?:\.\d+)?)?|gemma\s*4|gemini(?:\s*[23](?:\.\d+)?)?|llama\s*[34](?:\.\d+)?|qwen\s*[23](?:\.\d+)?|next\.?js\s*1[56]|react\s*19|tailwind\s*v?4|vite\s*[67]|blackwell|nemotron)\b/i;
 
 /** Basic math, arithmetic, and elementary calculations. */
 const BASIC_MATH_REGEX =
@@ -197,6 +201,9 @@ export function evaluateWebSearchIntent(
     PURE_SEARCH_COMMAND_REGEX.test(trimmed) ||
     META_SEARCH_DIRECTIVE_REGEX.test(trimmed);
 
+  const isStaleFeedbackFollowup =
+    history.length > 0 && STALE_FEEDBACK_REGEX.test(trimmed);
+
   if (
     options?.force &&
     !hasExplicitSearchRequest &&
@@ -210,13 +217,17 @@ export function evaluateWebSearchIntent(
     };
   }
 
-  // 1. Forced search or explicit search request by the user in their prompt
-  if (options?.force || hasExplicitSearchRequest) {
+  // 1. Forced search, explicit search request, or follow-up stale/refresh complaint
+  if (options?.force || hasExplicitSearchRequest || isStaleFeedbackFollowup) {
     const planned = extractCleanSearchQueries(trimmed, history);
     return {
       shouldSearch: planned.length > 0,
       reason:
-        planned.length > 0 ? "explicit_request" : "skip_general_knowledge",
+        planned.length > 0
+          ? hasExplicitSearchRequest || options?.force
+            ? "explicit_request"
+            : "freshness_signal"
+          : "skip_general_knowledge",
       confidence: 1.0,
       queries: planned,
     };
@@ -394,6 +405,18 @@ export function extractSubjectFromConversationHistory(
     // guesses, suggested links, or unrelated examples that should not steer search.
     if (typeof item !== "string" && item.role && item.role !== "user") continue;
 
+    // Skip pure greetings, meta-search commands, and stale-feedback complaints
+    // so follow-ups like "these are old news do web search" resolve to the real topic.
+    const compact = text.replace(/\s+/g, " ").trim();
+    if (
+      GREETINGS_ONLY_REGEX.test(compact) ||
+      PURE_SEARCH_COMMAND_REGEX.test(compact) ||
+      META_SEARCH_DIRECTIVE_REGEX.test(compact) ||
+      STALE_FEEDBACK_REGEX.test(compact)
+    ) {
+      continue;
+    }
+
     const cleaned = text
       .replace(/```[\s\S]*?```/g, "")
       .replace(/!\[.*?\]\(.*?\)/g, "")
@@ -555,10 +578,23 @@ export function extractCleanSearchQueries(
   }
 
   const isPureSearchCommand = PURE_SEARCH_COMMAND_REGEX.test(cleaned);
+  const isStaleComplaint = STALE_FEEDBACK_REGEX.test(rawQuery);
+  const complaintRemainder = isStaleComplaint
+    ? rawQuery
+        .replace(STALE_FEEDBACK_REGEX, " ")
+        .replace(
+          /\b(?:please|can|could|you|do|run|perform|a|web\s*search|websearch|search(?:\s+the)?\s+(?:web|internet|online)|look\s+(?:it\s+)?up|check\s+online|and|then|to|get|find|give|me|for|about|on|the|more|latest|recent|current|fresh|context|info|information|details|updates?|news|now|right)\b/gi,
+          " ",
+        )
+        .replace(/[.,!?;:]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+    : "";
   const isMetaDirective =
     isPureSearchCommand ||
     META_SEARCH_DIRECTIVE_REGEX.test(rawQuery) ||
-    META_SEARCH_DIRECTIVE_REGEX.test(cleaned);
+    META_SEARCH_DIRECTIVE_REGEX.test(cleaned) ||
+    (isStaleComplaint && complaintRemainder.length < 2);
 
   // 1. Strip leading conversational conjunctions and conversational starters (e.g. "and who is", "so what is")
   cleaned = cleaned
@@ -627,6 +663,8 @@ export function extractCleanSearchQueries(
     } else {
       return [];
     }
+  } else if (isStaleComplaint && complaintRemainder.length >= 2) {
+    cleaned = complaintRemainder;
   } else if (
     /\b(him|his|her|hers|them|their|theirs|they|it|its|this\s+(?:person|company|tool|model)|that\s+(?:person|company|tool|model))\b/i.test(
       cleaned,
@@ -672,7 +710,10 @@ export function extractCleanSearchQueries(
   if (!cleaned) return [];
 
   const year = new Date().getFullYear();
-  const wantsFresh = FRESHNESS_KEYWORDS_REGEX.test(rawQuery);
+  const wantsFresh =
+    FRESHNESS_KEYWORDS_REGEX.test(rawQuery) ||
+    isStaleComplaint ||
+    FRESHNESS_KEYWORDS_REGEX.test(cleaned);
 
   const queries = [cleaned];
   if (wantsFresh && !cleaned.includes(String(year))) {

@@ -63,7 +63,7 @@ test.describe("Autonomous thinking harness", () => {
     ).toBeNull();
   });
 
-  test("keeps a simple greeting on the fast path automatically without thinking", async ({
+  test("always runs two-stage Thinking before replying even on a short greeting", async ({
     page,
   }) => {
     const stages: string[] = [];
@@ -74,11 +74,15 @@ test.describe("Autonomous thinking harness", () => {
       }
       const body = route.request().postDataJSON() as { thinkingStage?: string };
       stages.push(body.thinkingStage ?? "single");
+      const text =
+        body.thinkingStage === "thinking"
+          ? "I will greet the user warmly and offer help."
+          : "Hi there! How can I help today?";
       await route.fulfill({
         status: 200,
         contentType: "text/event-stream",
         body: [
-          `data: ${JSON.stringify({ choices: [{ delta: { content: "Hi there! How can I help today?" } }] })}`,
+          `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}`,
           "",
           "data: [DONE]",
           "",
@@ -94,10 +98,10 @@ test.describe("Autonomous thinking harness", () => {
     await expect(page.getByText(/hi there! how can i help today/i)).toBeVisible(
       { timeout: 15_000 },
     );
-    expect(stages).toEqual(["single"]);
-    await expect(page.getByRole("button", { name: /thinking/i })).toHaveCount(
-      0,
-    );
+    expect(stages).toEqual(["thinking", "final"]);
+    await expect(
+      page.getByRole("button", { name: /thinking/i }),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 
   test("does not show manual Thinking or Web Search toggles inside the model selector", async ({

@@ -140,10 +140,12 @@ function evaluateAutonomousThinking(
 /**
  * Pure per-turn autonomous router.
  *
- * Replaces sticky global Thinking/Web Search switches and blocking approval
- * prompt bars. Every message is evaluated fresh so greetings stay instant,
- * current/factual prompts fetch web sources automatically, and complex or
- * multi-step prompts reason step-by-step automatically.
+ * Always enables Thinking before replying so every response is reasoned
+ * through for quality before the user sees it (with the Thinking panel
+ * auto-collapsing once the answer starts). Simultaneously decides whether
+ * live web search is needed so current info, news, prices, releases, and
+ * follow-up refresh requests are grounded automatically without requiring
+ * the user to mention "web search" or "thinking".
  */
 export function routeTurnCapabilities(
   input: TurnRoutingInput,
@@ -157,8 +159,16 @@ export function routeTurnCapabilities(
     force: input.forceWebSearch,
   });
 
-  // Explicit force-search retries preserve speed unless the request clearly
-  // warrants multi-step thinking as well.
+  if (!trimmed) {
+    return {
+      shouldThink: false,
+      thinkReason: null,
+      shouldSearch: false,
+      searchReason: searchIntent.reason,
+      searchQueries: [],
+    };
+  }
+
   const thinking = evaluateAutonomousThinking(
     trimmed,
     hasAttachments,
@@ -166,8 +176,9 @@ export function routeTurnCapabilities(
   );
 
   return {
-    shouldThink: thinking.shouldThink,
-    thinkReason: thinking.reason,
+    shouldThink: true,
+    thinkReason:
+      thinking.reason ?? "Reasoning through the request before replying.",
     shouldSearch: searchIntent.shouldSearch,
     searchReason: searchIntent.reason,
     searchQueries: searchIntent.queries,

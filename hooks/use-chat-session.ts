@@ -856,13 +856,14 @@ export function useChatSession({
       ],
     });
     const searchConversationHistory = messages;
-    const searchRecentUserMessages = [
-      ...memoryHarness.relevantUserMessages,
-      ...messages
-        .filter((message) => message.role === Role.User)
-        .map((message) => message.content)
-        .slice(-6),
-    ].slice(-10);
+    // Use ONLY the current conversation's user turns for search follow-up
+    // resolution so unrelated cross-chat memories can never hijack a follow-up
+    // like "these are old news" or "do web search".
+    const searchRecentUserMessages = messages
+      .filter((message) => message.role === Role.User)
+      .map((message) => message.content)
+      .filter(Boolean)
+      .slice(-10);
 
     const documentWorkActive =
       isDocumentWorkRequest(currentQuery, currentAttachments) ||

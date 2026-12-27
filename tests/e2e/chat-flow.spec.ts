@@ -76,7 +76,6 @@ flowchart TD
     await page.goto("/");
     await page.getByPlaceholder(/message aibot/i).fill("what is agi");
     await page.getByRole("button", { name: /send message/i }).click();
-    await page.getByRole("button", { name: "Skip" }).click();
 
     await expect(page.locator(".mermaid-fit svg.flowchart")).toBeVisible({
       timeout: 15_000,
@@ -189,20 +188,27 @@ flowchart TD
   test("collapses multiple queued prompts and reveals per-prompt actions on hover", async ({
     page,
   }) => {
-    let requestCount = 0;
+    let thinkingTurnCount = 0;
     await page.route("**/api/chat", async (route) => {
       if (route.request().method() !== "POST") {
         await route.continue();
         return;
       }
-      requestCount += 1;
-      if (requestCount === 1)
+      const body = (route.request().postDataJSON() ?? {}) as {
+        thinkingStage?: string;
+      };
+      const isThinkingStage = body.thinkingStage === "thinking";
+      if (isThinkingStage) thinkingTurnCount += 1;
+      if (isThinkingStage && thinkingTurnCount === 1)
         await new Promise((resolve) => setTimeout(resolve, 8_000));
+      const text = isThinkingStage
+        ? "Reasoning through the request before replying."
+        : "pong";
       await route
         .fulfill({
           status: 200,
           contentType: "text/event-stream",
-          body: `data: ${JSON.stringify({ choices: [{ delta: { content: "pong" } }] })}\n\ndata: [DONE]\n\n`,
+          body: `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`,
         })
         .catch(() => undefined);
     });
@@ -267,26 +273,33 @@ flowchart TD
         .locator("main")
         .getByText("second queued follow-up", { exact: true }),
     ).toBeVisible();
-    await expect.poll(() => requestCount).toBe(2);
+    await expect.poll(() => thinkingTurnCount).toBe(2);
   });
 
   test("turns the active stop control into Send now for a typed follow-up", async ({
     page,
   }) => {
-    let requestCount = 0;
+    let thinkingTurnCount = 0;
     await page.route("**/api/chat", async (route) => {
       if (route.request().method() !== "POST") {
         await route.continue();
         return;
       }
-      requestCount += 1;
-      if (requestCount === 1)
+      const body = (route.request().postDataJSON() ?? {}) as {
+        thinkingStage?: string;
+      };
+      const isThinkingStage = body.thinkingStage === "thinking";
+      if (isThinkingStage) thinkingTurnCount += 1;
+      if (isThinkingStage && thinkingTurnCount === 1)
         await new Promise((resolve) => setTimeout(resolve, 8_000));
+      const text = isThinkingStage
+        ? "Reasoning through the request before replying."
+        : "pong";
       await route
         .fulfill({
           status: 200,
           contentType: "text/event-stream",
-          body: `data: ${JSON.stringify({ choices: [{ delta: { content: "pong" } }] })}\n\ndata: [DONE]\n\n`,
+          body: `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`,
         })
         .catch(() => undefined);
     });
@@ -304,7 +317,7 @@ flowchart TD
       page.locator("main").getByText("urgent follow-up", { exact: true }),
     ).toBeVisible();
     await expect(composer).toBeFocused();
-    await expect.poll(() => requestCount).toBe(2);
+    await expect.poll(() => thinkingTurnCount).toBe(2);
   });
 
   test("keeps the Command voice action available in normal and busy chat", async ({
@@ -473,14 +486,20 @@ flowchart TD
       | { messages: { content: unknown }[]; documentWork?: boolean }
       | undefined;
     await page.route("**/api/chat", async (route) => {
-      postedBody = route.request().postDataJSON() as {
+      const body = route.request().postDataJSON() as {
         messages: { content: unknown }[];
         documentWork?: boolean;
+        thinkingStage?: string;
       };
+      postedBody = body;
+      const text =
+        body.thinkingStage === "thinking"
+          ? "Reviewing the attached documents and image before synthesizing."
+          : response;
       await route.fulfill({
         status: 200,
         contentType: "text/event-stream",
-        body: `data: ${JSON.stringify({ choices: [{ delta: { content: response } }] })}\n\ndata: [DONE]\n\n`,
+        body: `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`,
       });
     });
 

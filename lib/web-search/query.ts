@@ -19,14 +19,14 @@ function extractTopicQuery(raw: string): string | null {
   );
 
   const newsOf = trimmed.match(
-    /\b(?:latest|recent|current|today'?s?)\s+news\s+(?:of|in|about|from)\s+(.+?)(?:[.?!,]|$)/i,
+    /\b(?:(?:latest|recent|current|today'?s?)\s+)?news\s+(?:of|in|about|from|on)\s+(.+?)(?:[.?!,]|$)/i,
   );
   if (newsOf?.[1]) {
     return `latest news ${newsOf[1].trim()}`.replace(/\s+/g, " ");
   }
 
   const giveNews = trimmed.match(
-    /\bgive\s+(?:me\s+)?(?:the\s+)?(?:latest|recent)\s+news\s+(?:of|in|about|from)\s+(.+?)(?:[.?!,]|$)/i,
+    /\bgive\s+(?:me\s+)?(?:the\s+)?(?:(?:latest|recent)\s+)?news\s+(?:of|in|about|from|on)\s+(.+?)(?:[.?!,]|$)/i,
   );
   if (giveNews?.[1]) {
     return `latest news ${giveNews[1].trim()}`.replace(/\s+/g, " ");

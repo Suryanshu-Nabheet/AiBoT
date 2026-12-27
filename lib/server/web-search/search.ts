@@ -57,14 +57,14 @@ export async function searchWeb(
   maxResults = Math.min(12, Math.max(1, Math.floor(maxResults) || 8));
   const startedAt = Date.now();
   const isFreshOrNews =
-    /\b(latest|recent|current|today|yesterday|breaking|news|headlines|released?|updates?|price|weather|forecast|score|results|gpt[- ]?\d|claude|gemini|deepseek|sora|blackwell|nemotron)\b|\breact\s*19\b|\bnext\.?js\s*15\b|\btailwind\s*v?4\b/i.test(
+    /\b(latest|recent(?:ly)?|current(?:ly)?|today|yesterday|tonight|breaking|news|headlines?|developments?|announcements?|events?|happening|trending|released?|launched?|updates?|price|weather|forecast|score|results|gpt[- ]?\d|grok|claude|gemini|deepseek|qwen|llama|mistral|sora|blackwell|nemotron|202[4-9]|203\d)\b|\breact\s*19\b|\bnext\.?js\s*1[56]\b|\btailwind\s*v?4\b/i.test(
       trimmed,
     );
   const isNewsQuery =
-    /\b(news|headlines|released?|announced|launch(?:ed)?|breaking)\b/i.test(
+    /\b(news|headlines?|developments?|happening|trending|released?|announced|launch(?:ed)?|breaking|updates?)\b/i.test(
       trimmed,
     ) ||
-    /\b(latest|recent|current)\b.{0,50}\b(ai|technology|model|product|framework|software)\b/i.test(
+    /\b(latest|recent|current)\b.{0,50}\b(ai|technology|tech|model|product|framework|software|world|india|us|market)\b/i.test(
       trimmed,
     );
   const providers = PROVIDERS.filter(({ search }) => {

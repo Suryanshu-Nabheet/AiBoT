@@ -9,21 +9,27 @@ import type { Page } from "@playwright/test";
 
 /** Mock proxied chat so e2e does not need real API keys. */
 export async function mockChatStream(page: Page, assistantText = "pong") {
-  const sse = [
-    `data: ${JSON.stringify({
-      choices: [{ delta: { content: assistantText } }],
-    })}`,
-    "",
-    "data: [DONE]",
-    "",
-    "",
-  ].join("\n");
-
   await page.route("**/api/chat", async (route) => {
     if (route.request().method() !== "POST") {
       await route.continue();
       return;
     }
+    const body = (route.request().postDataJSON() ?? {}) as {
+      thinkingStage?: string;
+    };
+    const text =
+      body.thinkingStage === "thinking"
+        ? "Reasoning through the request before replying."
+        : assistantText;
+    const sse = [
+      `data: ${JSON.stringify({
+        choices: [{ delta: { content: text } }],
+      })}`,
+      "",
+      "data: [DONE]",
+      "",
+      "",
+    ].join("\n");
     await route.fulfill({
       status: 200,
       contentType: "text/event-stream",

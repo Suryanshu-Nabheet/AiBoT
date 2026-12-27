@@ -44,6 +44,7 @@ export function parseGoogleNewsRss(
     const titleMatch = item.match(/<title>([\s\S]*?)<\/title>/i);
     const linkMatch = item.match(/<link>([\s\S]*?)<\/link>/i);
     const descMatch = item.match(/<description>([\s\S]*?)<\/description>/i);
+    const pubDateMatch = item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i);
     const sourceMatch = item.match(
       /<source\s+url="([^"]+)"[^>]*>([\s\S]*?)<\/source>/i,
     );
@@ -66,12 +67,27 @@ export function parseGoogleNewsRss(
     const publisherUrl = sourceMatch ? sourceMatch[1].trim() : href;
     const domain = domainFromUrl(publisherUrl);
 
+    let formattedDate = "";
+    if (pubDateMatch) {
+      const parsed = Date.parse(pubDateMatch[1].trim());
+      if (Number.isFinite(parsed)) {
+        formattedDate = new Date(parsed).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+      }
+    }
+
     let snippet: string | undefined;
     if (descMatch) {
       const cleanDesc = stripHtml(decodeHtmlEntities(descMatch[1]));
       if (cleanDesc && cleanDesc !== title) {
         snippet = cleanDesc;
       }
+    }
+    if (formattedDate) {
+      snippet = snippet ? `${formattedDate} — ${snippet}` : formattedDate;
     }
 
     const source: WebSearchSource = {

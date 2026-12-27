@@ -176,17 +176,46 @@ describe("evaluateWebSearchIntent", () => {
       }
     });
 
-    it("searches for fast-moving models and fresh updates", () => {
+    it("searches for fast-moving models, standalone news, and fresh updates", () => {
       const cases = [
+        "news of ai",
+        "ai news",
+        "tech headlines",
         "latest updates on DeepSeek V3",
         "React 19 release features",
         "OpenAI Sora latest news",
+        "grok 4 release",
       ];
       for (const query of cases) {
         const result = evaluateWebSearchIntent(query);
         expect(result.shouldSearch, `Expected "${query}" to search`).toBe(true);
         expect(result.queries.length).toBeGreaterThan(0);
       }
+    });
+
+    it("resolves stale/outdated feedback follow-ups back to the real topic", () => {
+      const year = String(new Date().getFullYear());
+      const followUp = evaluateWebSearchIntent(
+        "these are very very old news do web search",
+        { recentUserMessages: ["news of ai"] },
+      );
+      expect(followUp.shouldSearch).toBe(true);
+      expect(followUp.queries[0]).toMatch(/news of ai/i);
+      expect(followUp.queries.some((q) => q.includes(year))).toBe(true);
+      expect(followUp.queries.join(" ")).not.toMatch(/very very old/i);
+
+      const implicitOutdated = evaluateWebSearchIntent("that is outdated", {
+        recentUserMessages: ["news of ai"],
+      });
+      expect(implicitOutdated.shouldSearch).toBe(true);
+      expect(implicitOutdated.queries[0]).toMatch(/news of ai/i);
+
+      const newTopicComplaint = evaluateWebSearchIntent(
+        "these are very very old news about Tesla do web search",
+        { recentUserMessages: ["news of ai"] },
+      );
+      expect(newTopicComplaint.shouldSearch).toBe(true);
+      expect(newTopicComplaint.queries[0]).toMatch(/Tesla/i);
     });
 
     it("forces search when force option is set", () => {
