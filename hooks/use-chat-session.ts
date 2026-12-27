@@ -26,7 +26,7 @@ import {
   readConversation,
   saveConversationContextSummary,
 } from "@/lib/chat/conversation-store";
-import { buildSharedChatContext } from "@/lib/chat/shared-chat-context";
+import { buildMemoryHarness } from "@/lib/chat/memory-harness";
 import { isSharedChatMemoryEnabled } from "@/lib/chat/shared-chat-memory";
 import { thinkingPlanRequestsResearch } from "@/lib/chat/research-plan";
 import { getThinkingNeed } from "@/lib/chat/thinking-intent";
@@ -89,7 +89,8 @@ import type { CustomKeys } from "@/lib/chat/resolve-provider";
 import { toast } from "sonner";
 import {
   applyExplicitUserGuidanceCommand,
-  buildUserGuidanceContext,
+  isUserGuidanceEnabled,
+  listUserGuidance,
   type UserGuidanceCommandResult,
 } from "@/lib/chat/user-guidance";
 
@@ -718,11 +719,6 @@ export function useChatSession({
         toast.error(translate(locale, "general.guidance.commandFailed"));
       }
     }
-    const userGuidanceContext = buildUserGuidanceContext(
-      undefined,
-      guidanceUpdate,
-      currentQuery,
-    );
     if (
       guidanceUpdate &&
       ["added", "updated", "removed"].includes(guidanceUpdate.action)
@@ -868,18 +864,22 @@ export function useChatSession({
       }
     }
 
-    const sharedChatContext = isSharedChatMemoryEnabled()
-      ? buildSharedChatContext(currentQuery, listConversations(), [
-          conversationId ?? "",
-          conversationPersistId ?? "",
-        ])
-      : null;
-    const sharedHistory = (sharedChatContext?.userMessages ?? []).map(
-      (content) => ({ role: Role.User, content }),
-    );
-    const searchConversationHistory = [...sharedHistory, ...messages];
+    const memoryHarness = buildMemoryHarness({
+      query: currentQuery,
+      modelId: model,
+      profileEnabled: isUserGuidanceEnabled(),
+      profileEntries: listUserGuidance(),
+      guidanceUpdate,
+      crossChatEnabled: isSharedChatMemoryEnabled(),
+      conversations: listConversations(),
+      excludedConversationIds: [
+        conversationId ?? "",
+        conversationPersistId ?? "",
+      ],
+    });
+    const searchConversationHistory = messages;
     const searchRecentUserMessages = [
-      ...(sharedChatContext?.userMessages ?? []),
+      ...memoryHarness.relevantUserMessages,
       ...messages
         .filter((message) => message.role === Role.User)
         .map((message) => message.content)
@@ -902,28 +902,8 @@ export function useChatSession({
       }
     }
 
-    const backgroundContextBlocks: string[] = [];
-    if (sharedChatContext) {
-      backgroundContextBlocks.push(sharedChatContext.text);
-    }
-    if (userGuidanceContext) {
-      backgroundContextBlocks.push(userGuidanceContext);
-    }
-    const backgroundContextText = backgroundContextBlocks.join("\n\n");
-
-    // For non-Ollama API routes that don't accept a separate system block,
-    // keep relevant context attached to the request content.
-    // For Ollama, inject it into the system message so the user's actual turn stays pure.
-    if (backgroundContextText && !model.startsWith("ollama/")) {
-      if (typeof apiContent === "string") {
-        apiContent = `${apiContent}\n\n${backgroundContextText}`;
-      } else {
-        apiContent = [
-          { type: "text", text: backgroundContextText },
-          ...apiContent,
-        ];
-      }
-    }
+    // Background memory always travels in the system slot (never glued onto the user turn).
+    const backgroundContextText = memoryHarness.systemBlock ?? "";
 
     const newAssistantMessageId = () =>
       `ai-${sessionId ?? "chat"}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -1825,6 +1805,7 @@ export function useChatSession({
               conversationId: conversationPersistId ?? conversationId,
               thinkingStage: stage,
               priorReasoning: prior,
+              userContext: backgroundContextText || undefined,
               documentWork: documentWorkActive,
               customKeys: sanitizeCustomKeysForRequest(apiKeys),
               locale,
@@ -1844,6 +1825,7 @@ export function useChatSession({
           model,
           conversationId: conversationPersistId ?? conversationId,
           isThinking: false,
+          userContext: backgroundContextText || undefined,
           documentWork: documentWorkActive,
           customKeys: sanitizeCustomKeysForRequest(apiKeys),
           locale,

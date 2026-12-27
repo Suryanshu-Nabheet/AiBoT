@@ -61,6 +61,8 @@ export const chatRequestSchema = z.object({
   thinkingStage: z.enum(["thinking", "final"]).optional(),
   /** Normalized stage-1 reasoning block; required for grounded stage-2 answers. */
   priorReasoning: z.string().max(48_000).optional(),
+  /** Bounded, harness-retrieved user context injected into the system message. */
+  userContext: z.string().max(6_000).optional(),
   locale: z.string().max(10).optional(),
   customKeys: customKeysSchema,
 });

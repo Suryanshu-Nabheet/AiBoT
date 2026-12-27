@@ -59,6 +59,7 @@ export async function POST(req: NextRequest) {
     customKeys,
     thinkingStage,
     priorReasoning,
+    userContext,
     documentWork,
     contextSummary,
     locale: rawLocale,
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest) {
       documentWork: contextSummary ? false : documentWork,
       systemInstruction: contextSummary
         ? CONTEXT_SUMMARY_INSTRUCTION
-        : undefined,
+        : userContext?.trim() || undefined,
       locale,
       customKeys,
       openRouterKey: OPENROUTER_KEY,
