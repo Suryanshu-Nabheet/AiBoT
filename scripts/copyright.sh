@@ -5,7 +5,7 @@
 
 COPYRIGHT_HEADER="/**
  * AiBoT - AI-Powered Platform
- * Copyright (c) 2026 Suryanshu Nabheet
+ * Copyright (c) 2027 Suryanshu Nabheet
  * Licensed under MIT with Additional Commercial Terms
  * See LICENSE file for details
  */"
@@ -28,7 +28,7 @@ find . -type f \( -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.mjs"
     [ "$skip" = true ] && continue
 
     # Check if header already exists
-    if grep -q "Copyright (c) 2026 Suryanshu Nabheet" "$file"; then
+    if grep -q "Copyright (c) 2027 Suryanshu Nabheet" "$file"; then
         continue
     fi
 
